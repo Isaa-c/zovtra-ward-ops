@@ -1,0 +1,64 @@
+# Zovtra Ward Ops
+
+**Ward robot context in Jira and Rovo.** Zovtra Ward Ops connects an autonomous hospital ward robot to Jira so nurses in isolation wards can see the patient's readings, send medicine and food deliveries, and get shift reports without walking into the infectious area.
+
+Built by Zovtra Robotics (Ghana) for Codegeist 2026, category **Apps for Specialized Industries**, bonus tracks **Best Agents (Rovo)** and **Best app with Atlassian MCP**.
+
+## What it does
+
+| Where | What |
+|---|---|
+| **Ward Robot tab** (Jira project page) | Live patient temperature, medicine bay temperature and humidity with 15-minute trends and a chart; send the robot to a bed with the medicine or food tray; stop the robot; activity log; shift report button. |
+| **Jira work items** | Created automatically for fever alerts, medicine bay out of range, low battery, emergency stop, every delivery and every shift report. The robot comments on delivery items when it arrives and moves them to Done when finished. |
+| **Ward Robot agent** (Rovo) | "How is the patient doing?", "Summarise the last hour", "Take the medicine to Bed 1", "Stop the robot", "Write the shift report". The agent reads fresh data through 7 actions and confirms the bed and tray before dispatching. |
+| **Rovo MCP** | The status, trends, activity, queue and dispatch actions are exposed as MCP tools (`rovo:mcp`) for custom agents in Rovo Studio. |
+| **Robot web trigger** | The real robot (ROS 2) posts readings every minute and collects deliveries every few seconds over a token-protected web trigger. |
+
+Alerts use fixed clinical limits, never the language model: patient at or above 38.0 °C for 3 readings in a row, medicine bay above 25 °C or 70 % humidity for 10 minutes, battery under 20 %. Each alert type has a 30-minute cooldown.
+
+## Try it without a robot (demo mode)
+
+The app starts in **Demo** mode: a simulated ward robot produces realistic readings (including a fever episode and a warm medicine bay in each 4-hour cycle) and drives deliveries through every stage in about 90 seconds.
+
+1. Install the app on a Jira site with Rovo using the [installation link](https://developer.atlassian.com/console/install/a9fc8f73-85b9-4d03-9182-ada83c4a62ef?signature=AYABeJfrTjlahZAbLdW8kBlbSXAAAAADAAdhd3Mta21zAEthcm46YXdzOmttczp1cy13ZXN0LTI6NzA5NTg3ODM1MjQzOmtleS83MDVlZDY3MC1mNTdjLTQxYjUtOWY5Yi1lM2YyZGNjMTQ2ZTcAuAECAQB4CxqLTo9l4lqXuFjNim1xJM%2Bp%2F3TVP9xHS2BrU5DRRucB4CRUFppgWPt6VWkqkDFoEAAAAH4wfAYJKoZIhvcNAQcGoG8wbQIBADBoBgkqhkiG9w0BBwEwHgYJYIZIAWUDBAEuMBEEDO0nTEeVQ7FEKjxOmQIBEIA7YRijrGZLtHTpyM%2BBPz0XTQ90bDC0K5vKMS8STb60MWixLPXwIYoRVV%2FzLMX2ZYnj0boiz8Bd5proQywAB2F3cy1rbXMAS2Fybjphd3M6a21zOmV1LXdlc3QtMTo3MDk1ODc4MzUyNDM6a2V5LzQ2MzBjZTZiLTAwYzMtNGRlMi04NzdiLTYyN2UyMDYwZTVjYwC4AQICAHi9bVMAkme4qVQX1fQHo6ePw3H40A7cGfz7yrmSfBWMXgENifbkaxlGNKM5D8LSDhVAAAAAfjB8BgkqhkiG9w0BBwagbzBtAgEAMGgGCSqGSIb3DQEHATAeBglghkgBZQMEAS4wEQQMedijeoRt4zo7b%2B7RAgEQgDt39W%2BBGycRD0QJeObAJiJ4xEEpLlHSQTBMub5VwcSuvf7mp5odro2nvglpBJ5uYhC5ii9ccZAU4vKNeQAHYXdzLWttcwBLYXJuOmF3czprbXM6dXMtZWFzdC0xOjcwOTU4NzgzNTI0MzprZXkvNmMxMjBiYTAtNGNkNS00OTg1LWI4MmUtNDBhMDQ5NTJjYzU3ALgBAgIAeDYASx0XCjkny4iLV6vz%2BKtEGSGT6kdt0QRpkn6D%2FlVEAWG1IpzCw2O0D%2FY9nsdXmWAAAAB%2BMHwGCSqGSIb3DQEHBqBvMG0CAQAwaAYJKoZIhvcNAQcBMB4GCWCGSAFlAwQBLjARBAx9RZ58X9LTetCyIeECARCAOxeAqHb9P7UELh6Z2XnUvSXBiqVPxMH0MLVaH6rXOZWsdi9SBNNnv4n6gQQjHjKTuZb%2Fsin%2BhuIR1%2BKHAgAAAAAMAAAQAAAAAAAAAAAAAAAAAJn2%2BQoTZHOYmfVrk1DmTKn%2F%2F%2F%2F%2FAAAAAQAAAAAAAAAAAAAAAQAAADK0n6N8QJNw6MIvpC0%2BZzvfohnjS96W3XVdUO4bcU6bzHjDIC8VovjtFB9aoME7ZvGBoDKGrx4PfmovyLrNj0vXG1g%3D&product=jira).
+2. Open any Jira project, select the **Ward Robot** tab, then **Use this project**.
+3. Watch the readings, open the **Deliveries** tab and send the robot to **Bed 1** with the **Medicine** tray. A Jira work item is created; refresh after about 90 seconds and it is commented and Done.
+4. Open **Rovo**, pick the **Ward Robot** agent and try the conversation starters.
+5. **Robot connection > Demo** resets the simulation at any time.
+
+## Connect a real robot (live mode)
+
+1. In **Robot connection**, select **Live**, then **Show connection details**.
+2. On the robot, create `/ws/agent/zovtra.env` with `ZOVTRA_URL=` and `ZOVTRA_TOKEN=` from that tab.
+3. Run `python3 robot/zovtra_bridge.py` inside the ROS 2 environment. It reads `/arm/telemetry` and `/arm/locations`, sends deliveries to the robot's Ward Agent on `/arm/agent/request` (which plans the route and applies its own safety checks), reports progress from `/arm/agent/reply`, and forwards stops to `/arm/agent/cancel`.
+
+## Build and deploy
+
+```
+npm install
+forge register
+forge deploy
+forge install --product jira --site <your-site>.atlassian.net
+npm test        # 67 backend checks with Forge APIs mocked
+```
+
+## Code map
+
+- `manifest.yml`: project page, web trigger, 5-minute scheduled trigger, Rovo agent, 7 actions, Rovo MCP.
+- `src/index.js`: web trigger, scheduled trigger, Rovo action handlers, UI resolvers.
+- `src/lib/core.js`: alert rules, trends, task logic, shift report (pure functions).
+- `src/lib/service.js`: shared service used by the robot, UI, Rovo and scheduler.
+- `src/lib/demo.js`: deterministic demo robot.
+- `src/lib/jira.js`: Jira REST calls as the app.
+- `src/frontend/index.jsx`: UI Kit dashboard.
+- `src/prompts/agent-prompt.txt`: Rovo agent instructions.
+- `robot/zovtra_bridge.py`: ROS 2 bridge for the physical robot.
+
+## Data and safety
+
+- Data lives in Forge storage inside the customer's Atlassian site. No external services are called by the app.
+- The robot token is stored as a Forge secret and can be rotated from the UI.
+- The agent gives information, not diagnoses, and is told never to suggest drugs or doses.
+- Stopping the robot is always allowed and needs no confirmation.
+
+MIT licence.

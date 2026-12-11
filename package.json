@@ -1,0 +1,23 @@
+{
+  "name": "zovtra-ward-ops",
+  "version": "1.0.0",
+  "description": "Zovtra Ward Ops: hospital ward robot context in Jira and Rovo",
+  "main": "index.js",
+  "license": "MIT",
+  "private": true,
+  "scripts": {
+    "lint": "forge lint",
+    "test": "node test/run-tests.mjs"
+  },
+  "dependencies": {
+    "@forge/api": "^8.6.0",
+    "@forge/bridge": "^7.5.0",
+    "@forge/kvs": "^2.1.4",
+    "@forge/react": "^12.6.1",
+    "@forge/resolver": "^2.0.2",
+    "react": "^18.3.1"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.12"
+  }
+}
