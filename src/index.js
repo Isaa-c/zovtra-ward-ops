@@ -122,6 +122,13 @@ resolver.define('setMode', async ({ payload }) => {
   return { ok: true, mode };
 });
 
+resolver.define('setBayLimit', async ({ payload }) => {
+  const t = Number(payload?.bayTempMaxC);
+  if (![25, 30].includes(t)) return { ok: false, error: 'Choose 25 or 30 °C.' };
+  const config = await svc.setConfig({ bayTempMaxC: t });
+  return { ok: true, config };
+});
+
 resolver.define('resetDemo', async () => {
   await svc.resetData('demo');
   return { ok: true };

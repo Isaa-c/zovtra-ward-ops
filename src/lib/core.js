@@ -48,43 +48,50 @@ export function pushHistory(history, sample) {
  * Check fixed-limit alerts on the latest history.
  * Returns a list of {type, severity, title, detail}. Cooldown is applied by the caller.
  */
-export function detectAlerts(history, state = {}) {
+/** Medicine storage limit: 25 °C (standard "store below 25 °C") or 30 °C (tropical "store below 30 °C" labelling). */
+export const BAY_LIMIT_CHOICES = [25, 30];
+export function limitsFor(config = {}) {
+  const t = Number(config.bayTempMaxC);
+  return { ...LIMITS, bayTempMaxC: BAY_LIMIT_CHOICES.includes(t) ? t : LIMITS.bayTempMaxC };
+}
+
+export function detectAlerts(history, state = {}, L = LIMITS) {
   const alerts = [];
   if (!history.length) return alerts;
   const last = history[history.length - 1];
 
   // Fever: last N body readings (when present) all at or above limit.
-  const body = history.filter((s) => isNum(s.bodyTemp)).slice(-LIMITS.feverSamples);
-  if (body.length === LIMITS.feverSamples && body.every((s) => s.bodyTemp >= LIMITS.feverC)) {
+  const body = history.filter((s) => isNum(s.bodyTemp)).slice(-L.feverSamples);
+  if (body.length === L.feverSamples && body.every((s) => s.bodyTemp >= L.feverC)) {
     alerts.push({
       type: 'fever',
       severity: SEVERITY.critical,
       title: `Patient temperature ${round1(body[body.length - 1].bodyTemp)} °C`,
-      detail: `Body temperature has been at or above ${LIMITS.feverC} °C for ${LIMITS.feverSamples} readings in a row (${body.map((s) => round1(s.bodyTemp)).join(', ')} °C). Please check the patient.`,
+      detail: `Body temperature has been at or above ${L.feverC} °C for ${L.feverSamples} readings in a row (${body.map((s) => round1(s.bodyTemp)).join(', ')} °C). Please check the patient.`,
     });
   }
 
   // Medicine bay out of range for the whole breach window.
-  const windowStart = Date.parse(last.ts) - LIMITS.bayBreachMinutes * 60000;
+  const windowStart = Date.parse(last.ts) - L.bayBreachMinutes * 60000;
   const win = history.filter((s) => Date.parse(s.ts) >= windowStart);
   const spanMin = win.length ? (Date.parse(last.ts) - Date.parse(win[0].ts)) / 60000 : 0;
-  if (win.length >= 2 && spanMin >= LIMITS.bayBreachMinutes - 1) {
-    const hot = win.every((s) => isNum(s.bayTemp) && s.bayTemp > LIMITS.bayTempMaxC);
-    const wet = win.every((s) => isNum(s.bayHumidity) && s.bayHumidity > LIMITS.bayHumidityMax);
+  if (win.length >= 2 && spanMin >= L.bayBreachMinutes - 1) {
+    const hot = win.every((s) => isNum(s.bayTemp) && s.bayTemp > L.bayTempMaxC);
+    const wet = win.every((s) => isNum(s.bayHumidity) && s.bayHumidity > L.bayHumidityMax);
     if (hot || wet) {
       const parts = [];
-      if (hot) parts.push(`temperature ${round1(last.bayTemp)} °C (limit ${LIMITS.bayTempMaxC} °C)`);
-      if (wet) parts.push(`humidity ${round1(last.bayHumidity)} % (limit ${LIMITS.bayHumidityMax} %)`);
+      if (hot) parts.push(`temperature ${round1(last.bayTemp)} °C (limit ${L.bayTempMaxC} °C)`);
+      if (wet) parts.push(`humidity ${round1(last.bayHumidity)} % (limit ${L.bayHumidityMax} %)`);
       alerts.push({
         type: 'medbay',
         severity: SEVERITY.warning,
         title: `Medicine bay out of range`,
-        detail: `For at least ${LIMITS.bayBreachMinutes} minutes the medicine bay ${parts.join(' and ')}. Check the medicine stored on the robot.`,
+        detail: `For at least ${L.bayBreachMinutes} minutes the medicine bay ${parts.join(' and ')}. Check the medicine stored on the robot.`,
       });
     }
   }
 
-  if (isNum(last.battery) && last.battery < LIMITS.batteryLowPct) {
+  if (isNum(last.battery) && last.battery < L.batteryLowPct) {
     alerts.push({
       type: 'battery',
       severity: SEVERITY.warning,
@@ -211,13 +218,42 @@ export function trimTasks(tasks) {
 }
 
 /** Map a ward agent reply (any JSON or text) to a task status. */
+/**
+ * Map a Ward Agent reply to a delivery status, or null for "no change".
+ * The agent's own `state` field decides when present (thinking, planned, running, done, failed,
+ * error, busy, answered, cancelling, cancelled, alert). Keyword matching is only a fallback for
+ * plain-text replies.
+ */
+const AGENT_STATES = {
+  done: 'done',
+  cancelled: 'cancelled',
+  failed: 'failed',
+  error: 'failed',
+  busy: 'failed', // agent already running something else (e.g. a job from the operator dashboard)
+  answered: 'failed', // agent replied but planned no robot action
+  thinking: null,
+  planned: null,
+  cancelling: null,
+  alert: null, // the agent's own limit alerts; the app raises its own from telemetry
+};
+
 export function statusFromReply(reply) {
-  const text = (typeof reply === 'string' ? reply : JSON.stringify(reply || {})).toLowerCase();
-  if (/(cancel|stopped|abort)/.test(text)) return 'cancelled';
-  if (/(fail|error|blocked|refus|cannot|can't|unable)/.test(text)) return 'failed';
-  if (/(complete|done|finished|delivered|back at base)/.test(text)) return 'done';
-  if (/(arriv|reached|tray open)/.test(text)) return 'arrived';
-  if (/(moving|navigat|on (my|its) way|driving|heading)/.test(text)) return 'moving';
+  const obj = reply && typeof reply === 'object' ? reply : null;
+  const state = obj && obj.state ? String(obj.state).toLowerCase() : null;
+  const text = String(obj ? obj.text || obj.message || '' : reply || '').toLowerCase();
+  if (state && state in AGENT_STATES) return AGENT_STATES[state];
+  if (state === 'running') {
+    // "Step 2/4: ..." - going to base or closing trays after arriving is not progress for the nurse.
+    if (/\b(base|home|dock)\b/.test(text)) return null;
+    if (/(open|tray|deliver|dispens)/.test(text)) return 'arrived';
+    return 'moving';
+  }
+  const t = obj ? `${state || ''} ${text}` : text;
+  if (/(cancel|stopped|abort)/.test(t)) return 'cancelled';
+  if (/(fail|error|blocked|refus|cannot|can't|unable)/.test(t)) return 'failed';
+  if (/(complete|done|finished|delivered|back at base)/.test(t)) return 'done';
+  if (/(arriv|reached|tray open)/.test(t)) return 'arrived';
+  if (/(moving|navigat|on (my|its) way|driving|heading)/.test(t)) return 'moving';
   return null;
 }
 

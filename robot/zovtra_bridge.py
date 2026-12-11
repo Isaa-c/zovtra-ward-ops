@@ -18,6 +18,7 @@ Uses only the Python standard library and rclpy.
 """
 import json
 import os
+import re
 import threading
 import time
 import urllib.error
@@ -58,9 +59,26 @@ def num(v):
         return None
 
 
-def status_from_reply(text):
-    """Same rules as the Forge app (core.statusFromReply)."""
-    t = text.lower()
+AGENT_STATES = {
+    'done': 'done', 'cancelled': 'cancelled', 'failed': 'failed', 'error': 'failed',
+    'busy': 'failed', 'answered': 'failed',
+    'thinking': None, 'planned': None, 'cancelling': None, 'alert': None,
+}
+
+
+def status_from_reply(state, text):
+    """Same rules as the Forge app (core.statusFromReply): the agent's state word decides."""
+    st = (state or '').lower()
+    t = (text or '').lower()
+    if st in AGENT_STATES:
+        return AGENT_STATES[st]
+    if st == 'running':
+        if re.search(r'\b(base|home|dock)\b', t):
+            return None
+        if re.search(r'(open|tray|deliver|dispens)', t):
+            return 'arrived'
+        return 'moving'
+    t = (st + ' ' + t).strip()
     for status, words in (
         ('cancelled', ('cancel', 'stopped', 'abort')),
         ('failed', ('fail', 'error', 'blocked', 'refus', 'cannot', "can't", 'unable')),
@@ -139,9 +157,9 @@ class ZovtraBridge(Node):
             pass
         with self.lock:
             task = self.task
-        if not task:
-            return
-        status = status_from_reply(' '.join(x for x in (state, text) if x))
+        if not task or state == 'alert':
+            return  # no job running, or the agent's own limit alert (the app raises its own)
+        status = status_from_reply(state, text)
         self.get_logger().info('Agent reply for task %s: %s -> %s' % (task['id'], text[:80], status))
         if status:
             self.set_activity(status, task, text)

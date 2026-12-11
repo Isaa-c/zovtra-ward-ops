@@ -270,6 +270,16 @@ function App() {
                 )}
               </Stack>
             </Box>
+            <Box xcss={card}>
+              <Stack space="space.150">
+                <Heading size="small">Medicine storage limit</Heading>
+                <Text>Pick what your medicine labels say. Many medicines in hot climates are labelled "store below 30 °C". The humidity limit stays at {limits.bayHumidityMax} %.</Text>
+                <ButtonGroup>
+                  <Button isSelected={limits.bayTempMaxC === 25} onClick={() => run('setBayLimit', { bayTempMaxC: 25 }, 'Medicine bay limit set to 25 °C.')} isDisabled={busy}>Below 25 °C</Button>
+                  <Button isSelected={limits.bayTempMaxC === 30} onClick={() => run('setBayLimit', { bayTempMaxC: 30 }, 'Medicine bay limit set to 30 °C.')} isDisabled={busy}>Below 30 °C</Button>
+                </ButtonGroup>
+              </Stack>
+            </Box>
             <Text size="small">Jira project: {config.projectKey ? `${config.projectKey} (${config.issueTypeName || 'Task'} work items)` : 'not connected'}</Text>
           </Stack>
         </TabPanel>

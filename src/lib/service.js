@@ -1,6 +1,6 @@
 // Zovtra Ward Ops: everything the web trigger, Rovo actions, UI and scheduler share.
 import {
-  LIMITS, SEVERITY, normaliseSample, pushHistory, detectAlerts, applyCooldown, computeTrends,
+  LIMITS, limitsFor, SEVERITY, normaliseSample, pushHistory, detectAlerts, applyCooldown, computeTrends,
   describeTrends, pushEvent, normaliseTray, matchLocation, taskRequestText, updateTask, trimTasks,
   statusFromReply, robotStatus, buildShiftReport, TRAYS, TASK_FINAL,
 } from './core';
@@ -22,7 +22,7 @@ function knownLocations(db) {
 
 /** Raise alerts found in history: event + Jira issue. Mutates db. */
 async function raiseAlerts(db, nowMs, tsIso) {
-  const found = detectAlerts(db.history, db.state);
+  const found = detectAlerts(db.history, db.state, limitsFor(db.config));
   const { fire, cooldowns } = applyCooldown(found, db.cooldowns, nowMs);
   db.cooldowns = cooldowns;
   for (const a of fire) {
@@ -41,6 +41,8 @@ async function raiseAlerts(db, nowMs, tsIso) {
 /** Close the loop on a task: event, Jira comment, and Done transition on completion. */
 async function setTaskStatus(db, task, status, message) {
   if (!task || task.status === status || TASK_FINAL.includes(task.status)) return;
+  const RANK = { queued: 0, sent: 1, moving: 2, arrived: 3 };
+  if (!TASK_FINAL.includes(status) && (RANK[status] ?? 0) < (RANK[task.status] ?? 0)) return; // never step backwards
   db.tasks = updateTask(db.tasks, task.id, { status });
   const sev = status === 'failed' ? SEVERITY.warning : SEVERITY.info;
   db.events = pushEvent(db.events, makeEvent(`task_${status}`, sev, message, '', { taskId: task.id, issueKey: task.issueKey, issueUrl: task.issueUrl }));
@@ -190,7 +192,7 @@ export async function getTrends(minutes = 15) {
   const { db } = await loadFresh();
   const m = Math.max(5, Math.min(180, Number(minutes) || 15));
   const t = computeTrends(db.history, m);
-  return { windowMinutes: m, ...t, summary: describeTrends(t), limits: { feverC: LIMITS.feverC, bayTempMaxC: LIMITS.bayTempMaxC, bayHumidityMax: LIMITS.bayHumidityMax } };
+  return { windowMinutes: m, ...t, summary: describeTrends(t), limits: (({ feverC, bayTempMaxC, bayHumidityMax }) => ({ feverC, bayTempMaxC, bayHumidityMax }))(limitsFor(db.config)) };
 }
 
 export async function getEvents(hours = 4) {
@@ -267,7 +269,7 @@ export async function getDashboard() {
     events: db.events.slice(-25).reverse(),
     tasks: db.tasks.slice(-15).reverse().map((t) => ({ ...t, request: taskRequestText(t) })),
     locations: knownLocations(db).filter((l) => !/^base$/i.test(l)),
-    limits: LIMITS,
+    limits: limitsFor(db.config),
   };
 }
 

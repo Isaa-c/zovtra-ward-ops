@@ -28,6 +28,10 @@ const at = (min) => new Date(fakeNow + min * 60000).toISOString();
   check('medbay hot 11 min', core.detectAlerts(bay).some((a) => a.type === 'medbay'));
   check('medbay short spike no alert', !core.detectAlerts(bay.slice(-4)).some((a) => a.type === 'medbay'));
   const mixed = bay.map((s, i) => ({ ...s, bayTemp: i === 5 ? 24 : 26.2 }));
+  const warm = Array.from({ length: 12 }, (_, i) => ({ ts: new Date(Date.parse('2026-12-10T10:00:00Z') + i * 60000).toISOString(), bayTemp: 29, bayHumidity: 65 }));
+  check('29 C alerts at 25 limit', core.detectAlerts(warm).some((a) => a.type === 'medbay'));
+  check('29 C ok at 30 limit', !core.detectAlerts(warm, {}, core.limitsFor({ bayTempMaxC: 30 })).some((a) => a.type === 'medbay'));
+  check('limitsFor ignores bad value', core.limitsFor({ bayTempMaxC: 99 }).bayTempMaxC === 25);
   check('medbay dip breaks breach', !core.detectAlerts(mixed).some((a) => a.type === 'medbay'));
 
   const a = [{ type: 'fever' }];
@@ -51,6 +55,25 @@ const at = (min) => new Date(fakeNow + min * 60000).toISOString();
   check('reply failed', core.statusFromReply('Error: path blocked') === 'failed');
   check('reply cancel', core.statusFromReply('Stopped by nurse') === 'cancelled');
   check('reply arrived', core.statusFromReply('Arrived at Bed 1') === 'arrived');
+  // Real Ward Agent messages (ward_agent.py say() calls)
+  const agentCases = [
+    ['alert', 'Patient temperature 38.4 C', null],
+    ['cancelling', 'Cancel received.', null],
+    ['busy', 'I am busy with a task. Say "stop" to cancel it first.', 'failed'],
+    ['thinking', 'Thinking about: "Take the medicine to Bed 1"', null],
+    ['cancelled', 'Task cancelled before it started.', 'cancelled'],
+    ['error', 'AI service problem (timeout). The robot is unaffected.', 'failed'],
+    ['answered', 'Bed 1 is a known location.', 'failed'],
+    ['planned', 'I will take the medicine to Bed 1, open the tray, then return to base.', null],
+    ['running', 'Step 1/4: go to Bed 1', 'moving'],
+    ['running', 'Step 2/4: open the medicine tray', 'arrived'],
+    ['running', 'Step 4/4: go to Base', null],
+    ['failed', 'Stopped at step 1: navigation aborted. Trays closed.', 'failed'],
+    ['done', 'Task complete.', 'done'],
+  ];
+  for (const [state, text, want] of agentCases) {
+    check(`agent ${state}: ${text.slice(0, 20)}`, core.statusFromReply({ state, text }) === want, String(core.statusFromReply({ state, text })));
+  }
   check('token', core.tokenMatches('abc', 'abc') && !core.tokenMatches('abd', 'abc') && !core.tokenMatches('abc', undefined));
   const doc = core.adf('a\nb\n\nc');
   check('adf paragraphs', doc.content.length === 2 && doc.content[0].content.some((n) => n.type === 'hardBreak'));
@@ -158,10 +181,19 @@ const at = (min) => new Date(fakeNow + min * 60000).toISOString();
   const poll2 = JSON.parse((await idx.robotApi(req({ type: 'poll' }, tok))).body);
   check('poll one at a time', poll2.tasks.length === 0);
 
-  await idx.robotApi(req({ type: 'event', data: { type: 'agent_reply', taskId: poll.tasks[0].id, reply: { state: 'arrived', text: 'Arrived at Bed2, food tray open' } } }, tok));
-  await idx.robotApi(req({ type: 'event', data: { type: 'agent_reply', taskId: poll.tasks[0].id, reply: { state: 'done', text: 'Delivery complete, back at base' } } }, tok));
-  const q = await svc.getQueue();
-  check('live task done', q.tasks[0].status === 'done', q.tasks[0].status);
+  // The real Ward Agent's message sequence for one delivery
+  const tid = poll.tasks[0].id;
+  const say = async (state, text) => {
+    await idx.robotApi(req({ type: 'event', data: { type: 'agent_reply', taskId: tid, status: null, reply: { state, text } } }, tok));
+    return (await svc.getQueue()).tasks.find((t) => t.id === tid).status;
+  };
+  check('agent thinking keeps sent', (await say('thinking', 'Thinking about: "Take the food to Bed2"')) === 'sent');
+  check('agent planned keeps sent', (await say('planned', 'Going to Bed2 with food, then back to base.')) === 'sent');
+  check('agent step go -> moving', (await say('running', 'Step 1/4: go to Bed2')) === 'moving');
+  check('agent alert ignored', (await say('alert', 'Medicine bay 26 C')) === 'moving');
+  check('agent step open -> arrived', (await say('running', 'Step 2/4: open the food tray')) === 'arrived');
+  check('agent going home stays arrived', (await say('running', 'Step 4/4: go to Base')) === 'arrived');
+  check('live task done', (await say('done', 'Task complete.')) === 'done');
 
   fakeNow += 60000;
   await idx.robotApi(req({ type: 'telemetry', data: { bodyTemp: 37, estop: true } }, tok));
@@ -180,6 +212,10 @@ const at = (min) => new Date(fakeNow + min * 60000).toISOString();
   const off = await svc.getEvents(1);
   check('offline event', off.events.some((e) => e.type === 'offline'));
 
+  const lim = await idx.handler.setBayLimit({ payload: { bayTempMaxC: 30 } });
+  const badLim = await idx.handler.setBayLimit({ payload: { bayTempMaxC: 40 } });
+  const dashLim = await idx.handler.getDashboard({ context: {} });
+  check('bay limit setting', lim.ok && !badLim.ok && dashLim.limits.bayTempMaxC === 30 && (await svc.getTrends(15)).limits.bayTempMaxC === 30);
   const stored = JSON.stringify([...__mem.values()]);
   check('no account IDs stored', !stored.includes('"u2"') && !stored.includes('"u1"'));
   await svc.resetData('demo');
