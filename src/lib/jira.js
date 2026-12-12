@@ -108,8 +108,17 @@ export async function createIssue(config, { summary, description, labels = [] },
   return { key: r.data.key, url: issueUrl(site, r.data.key), byUser };
 }
 
-export async function addComment(issueKey, text) {
+export async function addComment(issueKey, text, { asUser = false } = {}) {
   if (!issueKey) return false;
+  if (asUser) {
+    // Written as the signed-in staff member, so Jira shows who confirmed. Falls back to the app.
+    try {
+      const u = await call('POST', route`/rest/api/3/issue/${issueKey}/comment`, { body: adf(text) }, true);
+      if (u.ok) return true;
+    } catch (e) {
+      console.warn('addComment as user not possible, using app', e?.message || e);
+    }
+  }
   const r = await call('POST', route`/rest/api/3/issue/${issueKey}/comment`, { body: adf(text) });
   if (!r.ok) console.error('addComment failed', issueKey, r.status);
   return r.ok;

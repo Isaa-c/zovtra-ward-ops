@@ -44,22 +44,57 @@ export function demoSamplesBetween(lastIso, nowMs, startMs, max = 360) {
   return out;
 }
 
-// Delivery progress timings in seconds after the task is created.
+// Delivery progress timings in seconds after the task is created. At the bed the robot keeps the
+// tray open until someone confirms collection (Collected button or Rovo), or COLLECT_TIMEOUT_S passes.
+export const COLLECT_TIMEOUT_S = 6 * 60;
 export const DEMO_STEPS = [
   { at: 5, status: 'sent', message: 'Robot accepted the request' },
   { at: 10, status: 'moving', message: 'Robot is driving to {loc}' },
-  { at: 55, status: 'arrived', message: 'Arrived at {loc}, {tray} tray open' },
-  { at: 85, status: 'done', message: 'Tray closed, delivery to {loc} complete. Returning to base' },
+  { at: 55, status: 'arrived', message: 'Arrived at {loc}, {tray} tray open. Waiting for collection' },
 ];
+const CLOSE_AFTER_CONFIRM_S = 15;
+const TRAY_WORD = { MED: 'medicine', FOOD: 'food' };
 
-/** Which status a demo task should have now, and the step messages crossed since `fromStatus`. */
+/**
+ * Where a demo delivery is at the bed: trays open one at a time (medicine first), each waits for
+ * Collected or COLLECT_TIMEOUT_S. Returns the tray waiting now, trays not collected, and when done.
+ */
+export function demoCollection(task, nowMs) {
+  const trays = task.tray === 'BOTH' ? ['MED', 'FOOD'] : [task.tray];
+  const times = task.collectedTimes || {};
+  let t = Date.parse(task.created) + DEMO_STEPS[DEMO_STEPS.length - 1].at * 1000;
+  const notCollected = [];
+  for (const tray of trays) {
+    const openAt = t;
+    if (times[tray]) {
+      t = Date.parse(times[tray]) + CLOSE_AFTER_CONFIRM_S * 1000;
+      if (nowMs < t) return { waitingTray: null, notCollected, done: false };
+      continue;
+    }
+    const deadline = openAt + COLLECT_TIMEOUT_S * 1000;
+    if (nowMs < deadline) return { waitingTray: tray, notCollected, done: false };
+    notCollected.push(tray);
+    t = deadline + 5000;
+    if (nowMs < t) return { waitingTray: null, notCollected, done: false };
+  }
+  return { waitingTray: null, notCollected, done: true };
+}
+
+/** Status steps a demo task has crossed by `nowMs`, after its current status. */
 export function demoTaskProgress(task, nowMs) {
   const age = (nowMs - Date.parse(task.created)) / 1000;
   const order = ['queued', ...DEMO_STEPS.map((s) => s.status)];
   const cur = order.indexOf(task.status);
-  const crossed = DEMO_STEPS.filter((s) => age >= s.at && order.indexOf(s.status) > cur);
-  return crossed.map((s) => ({
-    status: s.status,
-    message: s.message.replace(/\{loc\}/g, task.location || 'base').replace('{tray}', task.tray === 'FOOD' ? 'food' : 'medicine'),
-  }));
+  const what = task.tray === 'BOTH' ? 'medicine and food' : TRAY_WORD[task.tray] || 'medicine';
+  const fill = (m) => m.replace(/\{loc\}/g, task.location || 'base').replace('{tray}', task.tray === 'BOTH' ? 'medicine' : what);
+  const out = DEMO_STEPS.filter((s) => age >= s.at && order.indexOf(s.status) > cur).map((s) => ({ status: s.status, message: fill(s.message) }));
+  if (age < DEMO_STEPS[DEMO_STEPS.length - 1].at) return out;
+  const c = demoCollection(task, nowMs);
+  if (c.done && !c.notCollected.length) {
+    out.push({ status: 'done', message: fill(`Collected. Trays closed, delivery of ${what} to {loc} complete. Returning to base`) });
+  } else if (c.done) {
+    const missed = c.notCollected.map((x) => TRAY_WORD[x]).join(' and ');
+    out.push({ status: 'failed', message: fill(`Not collected within 6 minutes: the ${missed}. Tray closed and the robot returned to base with it. Please follow up`) });
+  }
+  return out;
 }

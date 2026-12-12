@@ -38,7 +38,7 @@ export async function robotApi(req) {
       case 'poll':
         return reply(200, await svc.pollWork());
       case 'ping':
-        return reply(200, { ok: true, pong: new Date(Date.now()).toISOString() });
+        return reply(200, { ok: true, pong: new Date(Date.now()).toISOString(), ...(await svc.diagnostics()) });
       default:
         return reply(400, { ok: false, error: 'type must be telemetry, event, poll or ping' });
     }
@@ -76,6 +76,10 @@ export async function actionQueue() {
 
 export async function actionDispatch(payload, context) {
   return svc.dispatchDelivery({ location: payload?.location, tray: payload?.tray, note: payload?.note, byUser: !!who(payload, context), source: 'rovo' });
+}
+
+export async function actionCollected(payload, context) {
+  return svc.confirmCollected({ location: payload?.location, byUser: !!who(payload, context) });
 }
 
 export async function actionStop(payload, context) {
@@ -121,6 +125,8 @@ resolver.define('setMode', async ({ payload }) => {
   await svc.resetData(mode);
   return { ok: true, mode };
 });
+
+resolver.define('collected', async ({ payload, context }) => svc.confirmCollected({ location: payload?.location, byUser: !!context?.accountId }));
 
 resolver.define('setBayLimit', async ({ payload }) => {
   const t = Number(payload?.bayTempMaxC);

@@ -2,3 +2,5 @@ node_modules/
 test/.bundle.mjs
 *.env
 .env
+__pycache__/
+*.pyc

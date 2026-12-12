@@ -4,7 +4,7 @@ export const LIMITS = {
   historyMax: 360,            // samples kept (6 h at 1 per minute)
   eventsMax: 200,
   tasksMax: 50,
-  bodyPresentMin: 34.0,       // below this the patient sensor is not on a person
+  bodyPresentMin: 35.0,       // below this the patient sensor is not on a person (rooms in Ghana read up to ~34 C)
   feverC: 38.0,
   feverSamples: 3,            // consecutive readings at or above feverC
   bayTempMaxC: 25.0,
@@ -182,12 +182,19 @@ export function pushEvent(events, ev) {
   return list.slice(-LIMITS.eventsMax);
 }
 
-export const TRAYS = { MED: 'medicine', FOOD: 'food' };
+export const TRAYS = { MED: 'medicine', FOOD: 'food', BOTH: 'medicine and food' };
+
+/** The physical trays a delivery uses, in the order the robot opens them (one at a time). */
+export function trayList(tray) {
+  return tray === 'BOTH' ? ['MED', 'FOOD'] : [tray];
+}
 
 export function normaliseTray(v) {
   const s = String(v || '').trim().toUpperCase();
   if (['MED', 'MEDS', 'MEDICINE', 'MEDICATION', 'DRUG', 'DRUGS'].includes(s)) return 'MED';
   if (['FOOD', 'MEAL', 'MEALS', 'LUNCH', 'BREAKFAST', 'DINNER'].includes(s)) return 'FOOD';
+  const k = s.replace(/[^A-Z]/g, '');
+  if (['BOTH', 'MEDANDFOOD', 'MEDFOOD', 'FOODMED', 'FOODANDMED', 'MEDICINEANDFOOD', 'FOODANDMEDICINE', 'MEDICATIONANDFOOD', 'MEDICINEFOOD', 'FOODMEDICINE', 'ALL'].includes(k)) return 'BOTH';
   return null;
 }
 
@@ -229,6 +236,10 @@ const AGENT_STATES = {
   cancelled: 'cancelled',
   failed: 'failed',
   error: 'failed',
+  rejected: 'failed', // the agent's safety check refused the plan
+  waiting: 'arrived', // at the bed, tray open, waiting for collection
+  collected: null, // collection confirmed; the robot closes the tray, then reports done
+  not_collected: null, // one tray was not taken in time; recorded, the delivery ends as failed when the robot is done
   busy: 'failed', // agent already running something else (e.g. a job from the operator dashboard)
   answered: 'failed', // agent replied but planned no robot action
   thinking: null,

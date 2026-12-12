@@ -30,7 +30,10 @@ const card = xcss({
 const fmtTime = (iso) => (iso ? new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '');
 const sevLozenge = { critical: 'removed', warning: 'moved', info: 'default' };
 const taskLozenge = { queued: 'new', sent: 'inprogress', moving: 'inprogress', arrived: 'inprogress', done: 'success', failed: 'removed', cancelled: 'default' };
-const trayName = { MED: 'Medicine', FOOD: 'Food' };
+const REFRESH_MS = 20000;
+const IDLE_PAUSE_MS = 10 * 60000;
+
+const trayName = { MED: 'Medicine', FOOD: 'Food', BOTH: 'Medicine and food' };
 
 function Stat({ label, trend, unit, alert }) {
   const value = trend ? `${trend.now}${unit}` : 'No reading';
@@ -64,6 +67,8 @@ function App() {
   const [tray, setTray] = useState({ label: 'Medicine', value: 'MED' });
   const [note, setNote] = useState('');
   const [conn, setConn] = useState(null);
+  const [lastUse, setLastUse] = useState(Date.now());
+  const [paused, setPaused] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -74,13 +79,27 @@ function App() {
     }
   }, []);
 
+  // Refresh every 20 s while someone is using the page; pause after 10 idle minutes so a tab left
+  // open does not keep reading storage all day.
   useEffect(() => {
     load();
-    const t = setInterval(load, 10000);
+    const t = setInterval(() => {
+      if (Date.now() - lastUse > IDLE_PAUSE_MS) setPaused(true);
+      else load();
+    }, REFRESH_MS);
     return () => clearInterval(t);
-  }, [load]);
+  }, [load, lastUse]);
+
+  const touch = () => {
+    setLastUse(Date.now());
+    if (paused) {
+      setPaused(false);
+      load();
+    }
+  };
 
   const run = async (name, payload, okText) => {
+    touch();
     setBusy(true);
     setMsg(null);
     try {
@@ -142,7 +161,23 @@ function App() {
 
       {msg ? <SectionMessage appearance={msg.appearance}><Text>{msg.text}</Text></SectionMessage> : null}
 
-      <Tabs id="ward-tabs">
+      {tasks.filter((t) => t.status === 'arrived' && t.waitingTray && !(t.collected || []).includes(t.waitingTray)).map((t) => (
+        <SectionMessage key={`wait-${t.id}`} appearance="information" title={`Robot waiting at ${t.location}`}>
+          <Stack space="space.100">
+            <Text>The {(trayName[t.waitingTray] || '').toLowerCase()} tray is open{t.tray === 'BOTH' ? (t.waitingTray === 'MED' ? ' (food comes next)' : ' (second of two trays)') : ''}. Confirm once the patient has taken it. If nobody confirms within 6 minutes the robot closes the tray and the work item stays open for follow-up.</Text>
+            <Button appearance="primary" onClick={() => run('collected', { location: t.location }, (r) => r?.note || 'Collection confirmed.')} isDisabled={busy}>{`${trayName[t.waitingTray]} collected`}</Button>
+          </Stack>
+        </SectionMessage>
+      ))}
+      {paused && (
+        <SectionMessage appearance="warning" title="Live refresh paused">
+          <Stack space="space.100">
+            <Text>No activity for 10 minutes, so the page stopped refreshing. The robot keeps working.</Text>
+            <Button onClick={touch}>Resume live view</Button>
+          </Stack>
+        </SectionMessage>
+      )}
+      <Tabs id="ward-tabs" onChange={touch}>
         <TabList>
           <Tab>Ward</Tab>
           <Tab>Deliveries</Tab>
@@ -183,7 +218,7 @@ function App() {
                   </Stack>
                   <Stack space="space.050">
                     <Label labelFor="tray">Tray</Label>
-                    <Select inputId="tray" options={[{ label: 'Medicine', value: 'MED' }, { label: 'Food', value: 'FOOD' }]} value={tray} onChange={setTray} />
+                    <Select inputId="tray" options={[{ label: 'Medicine', value: 'MED' }, { label: 'Food', value: 'FOOD' }, { label: 'Medicine and food', value: 'BOTH' }]} value={tray} onChange={setTray} />
                   </Stack>
                   <Stack space="space.050">
                     <Label labelFor="note">Note (optional)</Label>
@@ -204,7 +239,7 @@ function App() {
             </Box>
             <DynamicTable
               caption="Deliveries"
-              head={{ cells: [{ key: 'req', content: 'Request' }, { key: 'st', content: 'Status' }, { key: 'time', content: 'Requested' }, { key: 'src', content: 'From' }, { key: 'jira', content: 'Jira' }] }}
+              head={{ cells: [{ key: 'req', content: 'Request' }, { key: 'st', content: 'Status' }, { key: 'time', content: 'Requested' }, { key: 'src', content: 'From' }, { key: 'jira', content: 'Jira' }, { key: 'act', content: 'At the bed' }] }}
               rows={tasks.map((t) => ({
                 key: t.id,
                 cells: [
@@ -213,6 +248,12 @@ function App() {
                   { key: 'time', content: <Text>{fmtTime(t.created)}</Text> },
                   { key: 'src', content: <Text>{t.source === 'rovo' ? 'Rovo agent' : 'Dashboard'}</Text> },
                   { key: 'jira', content: <IssueLink k={t.issueKey} site={data.config.siteUrl} /> },
+                  {
+                    key: 'act',
+                    content: t.status === 'arrived' && t.waitingTray && !(t.collected || []).includes(t.waitingTray)
+                      ? <Button appearance="primary" onClick={() => run('collected', { location: t.location }, (r) => r?.note || 'Collection confirmed.')} isDisabled={busy}>{`${trayName[t.waitingTray]} collected`}</Button>
+                      : <Text>{[(t.collected || []).length ? `Collected: ${(t.collected || []).map((x) => trayName[x].toLowerCase()).join(', ')}` : '', (t.notCollected || []).length ? `Not collected: ${t.notCollected.map((x) => trayName[x].toLowerCase()).join(', ')}` : ''].filter(Boolean).join('. ')}</Text>,
+                  },
                 ],
               }))}
               emptyView={<Text>No deliveries yet. Send one above or ask the Ward Robot agent in Rovo.</Text>}

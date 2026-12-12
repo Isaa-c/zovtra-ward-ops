@@ -23,9 +23,7 @@ modules:
   rovo:agent:
     - key: ward-robot-agent
       name: Ward Robot
-      description: Talks to the Zovtra ward robot. Reports patient and medicine bay
-        readings with trends, sends deliveries to beds, stops the robot and
-        writes shift reports into Jira.
+      description: Talks to the Zovtra ward robot. Reports patient and medicine bay readings with trends, sends deliveries to beds, stops the robot and writes shift reports into Jira.
       icon: resource:assets;zovtra-icon.svg
       prompt: resource:agent-prompts;agent-prompt.txt
       conversationStarters:
@@ -40,6 +38,7 @@ modules:
         - get-delivery-queue
         - dispatch-delivery
         - stop-robot
+        - confirm-collection
         - create-shift-report
 
   rovo:mcp:
@@ -51,15 +50,14 @@ modules:
         - get-robot-events
         - get-delivery-queue
         - dispatch-delivery
+        - confirm-collection
 
   action:
     - key: get-robot-status
       name: Get ward robot status
       function: action-status
       actionVerb: GET
-      description: Returns the ward robot's live status, location, tray states,
-        battery, the latest patient and medicine bay reading, how old the data
-        is, open deliveries and the list of known locations.
+      description: Returns the ward robot's live status, location, tray states, battery, the latest patient and medicine bay reading, how old the data is, open deliveries and the list of known locations.
       inputs:
         detail:
           title: Detail
@@ -70,10 +68,7 @@ modules:
       name: Get ward reading trends
       function: action-trends
       actionVerb: GET
-      description: Current values and trends (rising, falling, stable) for patient
-        temperature, medicine bay temperature and humidity, and battery, with
-        min, max and alert limits. Use for how the patient is doing or if
-        medicine storage is safe.
+      description: Current values and trends (rising, falling, stable) for patient temperature, medicine bay temperature and humidity, and battery, with min, max and alert limits. Use for how the patient is doing or if medicine storage is safe.
       inputs:
         minutes:
           title: Window in minutes
@@ -84,8 +79,7 @@ modules:
       name: Get ward robot activity
       function: action-events
       actionVerb: GET
-      description: Returns recent robot events such as alerts, deliveries, stops and
-        shift reports, newest first, with linked Jira work item keys.
+      description: Returns recent robot events such as alerts, deliveries, stops and shift reports, newest first, with linked Jira work item keys.
       inputs:
         hours:
           title: Hours to look back
@@ -96,9 +90,7 @@ modules:
       name: Get robot delivery queue
       function: action-queue
       actionVerb: GET
-      description: Returns the most recent robot deliveries and their status (queued,
-        sent, moving, arrived, done, failed, cancelled) with Jira work item
-        keys.
+      description: Returns the most recent robot deliveries and their status (queued, sent, moving, arrived, done, failed, cancelled) with Jira work item keys.
       inputs:
         detail:
           title: Detail
@@ -109,10 +101,7 @@ modules:
       name: Send the ward robot on a delivery
       function: action-dispatch
       actionVerb: CREATE
-      description: Queues a delivery for the ward robot and opens a Jira work item
-        that the robot updates. Only call it after the user has confirmed the
-        destination and the tray. The location must be one of the known
-        locations from get-robot-status.
+      description: Queues a delivery for the ward robot and opens a Jira work item that the robot updates. Only call it after the user has confirmed the destination and the tray. The location must be one of the known locations from get-robot-status.
       inputs:
         location:
           title: Destination
@@ -123,7 +112,7 @@ modules:
           title: Tray
           type: string
           required: true
-          description: MED for the medicine tray or FOOD for the food tray.
+          description: MED for the medicine tray, FOOD for the food tray, or BOTH to deliver medicine and food in one trip (medicine first).
         note:
           title: Note
           type: string
@@ -133,21 +122,29 @@ modules:
       name: Stop the ward robot
       function: action-stop
       actionVerb: TRIGGER
-      description: Stops the robot and cancels all open deliveries. Use when the user
-        asks to stop, cancel or halt the robot.
+      description: Stops the robot and cancels all open deliveries. Use when the user asks to stop, cancel or halt the robot.
       inputs:
         reason:
           title: Reason
           type: string
           required: false
           description: Optional reason for stopping.
+    - key: confirm-collection
+      name: Confirm a robot delivery was collected
+      function: action-collected
+      actionVerb: UPDATE
+      description: Confirms the patient has taken the item from the open tray, so the robot closes the tray and returns to base. Use when the user says the patient has taken or collected the delivery.
+      inputs:
+        location:
+          title: Location
+          type: string
+          required: false
+          description: Bed or location where the robot is waiting, for example Bed 2. Optional when only one delivery is waiting.
     - key: create-shift-report
       name: Create a ward robot shift report
       function: action-shift-report
       actionVerb: CREATE
-      description: Builds a shift report (deliveries, alerts, reading trends) and
-        saves it as a Jira work item. Returns the report text and the work item
-        key.
+      description: Builds a shift report (deliveries, alerts, reading trends) and saves it as a Jira work item. Returns the report text and the work item key.
       inputs:
         hours:
           title: Shift length in hours
@@ -176,6 +173,8 @@ modules:
       handler: index.actionStop
     - key: action-shift-report
       handler: index.actionShiftReport
+    - key: action-collected
+      handler: index.actionCollected
 
 resources:
   - key: main

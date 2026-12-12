@@ -2,7 +2,7 @@ import * as core from '../src/lib/core';
 import * as demo from '../src/lib/demo';
 import * as idx from '../src/index';
 import * as svc from '../src/lib/service';
-import { __reset, __mem, kvs } from './mocks/kvs';
+import { __reset, __mem, __io, kvs } from './mocks/kvs';
 import { calls, userAuth } from './mocks/api';
 
 let pass = 0, fail = 0;
@@ -70,6 +70,10 @@ const at = (min) => new Date(fakeNow + min * 60000).toISOString();
     ['running', 'Step 4/4: go to Base', null],
     ['failed', 'Stopped at step 1: navigation aborted. Trays closed.', 'failed'],
     ['done', 'Task complete.', 'done'],
+    ['rejected', 'I did not run it: safety check failed, step 4 would drive with the MED tray open.', 'failed'],
+    ['waiting', 'Waiting at Bed 1 for the MED tray to be collected (up to 6 min).', 'arrived'],
+    ['collected', 'Collected. Closing the MED tray in 3 seconds.', null],
+    ['not_collected', 'Not collected within 6 minutes. Closing the MED tray and returning to base.', null],
   ];
   for (const [state, text, want] of agentCases) {
     check(`agent ${state}: ${text.slice(0, 20)}`, core.statusFromReply({ state, text }) === want, String(core.statusFromReply({ state, text })));
@@ -121,9 +125,24 @@ const at = (min) => new Date(fakeNow + min * 60000).toISOString();
   fakeNow += 30 * 1000;
   let q = await idx.actionQueue();
   check('demo moving at 30s', q.tasks[0].status === 'moving', q.tasks[0].status);
+  const early = await idx.actionCollected({ location: 'Bed 1' }, { principal: { accountId: 'u1' } });
+  check('collected refused before arrival', !early.ok && /not reached/.test(early.error), JSON.stringify(early));
   fakeNow += 70 * 1000;
   q = await idx.actionQueue();
-  check('demo done at 100s', q.tasks[0].status === 'done', q.tasks[0].status);
+  check('demo waits at bed for collection', q.tasks[0].status === 'arrived', q.tasks[0].status);
+  fakeNow += 3 * 60000;
+  q = await idx.actionQueue();
+  check('still waiting after 3 min', q.tasks[0].status === 'arrived', q.tasks[0].status);
+  const before = calls.length;
+  const col = await idx.actionCollected({ location: 'bed 1' }, { principal: { accountId: 'u1' } });
+  check('rovo confirms collection', col.ok && col.task.location === 'Bed 1', JSON.stringify(col));
+  const colComment = calls.slice(before).find((c) => /\/comment$/.test(c.path));
+  check('collection comment as the user', colComment && colComment.as === 'user' && /Collection of the medicine confirmed at Bed 1/.test(JSON.stringify(colComment.body)));
+  const again = await idx.actionCollected({}, {});
+  check('nothing left to confirm', !again.ok);
+  fakeNow += 20 * 1000;
+  q = await idx.actionQueue();
+  check('demo done after collection', q.tasks[0].status === 'done', q.tasks[0].status);
   check('jira commented', calls.some((c) => c.method === 'POST' && /\/comment$/.test(c.path)));
   check('jira transitioned', calls.some((c) => c.method === 'POST' && /\/transitions$/.test(c.path) && c.body.transition.id === '31'));
 
@@ -131,6 +150,18 @@ const at = (min) => new Date(fakeNow + min * 60000).toISOString();
   check('status has known locations', st.knownLocations.includes('Bed 1') && st.openTasks.length === 0);
   const tr = await idx.actionTrends({ minutes: 60 });
   check('trends 60', tr.windowMinutes === 60 && tr.bodyTemp && tr.summary.includes('Medicine bay'));
+
+  // nobody confirms: after 6 minutes at the bed the delivery is "not collected" and the ticket stays open
+  const nc = await svc.dispatchDelivery({ location: 'Bed 2', tray: 'FOOD' });
+  fakeNow += 60 * 1000;
+  check('second delivery waiting', (await svc.getQueue()).tasks.find((t) => t.id === nc.task.id).status === 'arrived');
+  const transBefore = calls.filter((c) => /\/transitions$/.test(c.path)).length;
+  fakeNow += 6 * 60000 + 5000;
+  const ncTask = (await svc.getQueue()).tasks.find((t) => t.id === nc.task.id);
+  check('not collected after 6 min', ncTask.status === 'failed', ncTask.status);
+  check('not collected keeps ticket open', calls.filter((c) => /\/transitions$/.test(c.path)).length === transBefore);
+  check('not collected commented', calls.some((c) => /comment$/.test(c.path) && /Not collected within 6 minutes/.test(JSON.stringify(c.body))));
+
 
   // run the demo clock into the fever window and check an alert work item
   calls.length = 0;
@@ -140,7 +171,38 @@ const at = (min) => new Date(fakeNow + min * 60000).toISOString();
   check('alert issue created', calls.some((c) => c.method === 'POST' && c.path === '/rest/api/3/issue' && /\[Robot alert\] Patient temperature/.test(c.body.fields.summary)));
 
   const rep = await idx.actionShiftReport({ hours: 8 });
-  check('shift report', rep.jira && /Deliveries: 1 requested, 1 completed/.test(rep.text), rep.text);
+  check('shift report', rep.jira && /Deliveries: 2 requested, 1 completed/.test(rep.text), rep.text);
+
+  // medicine AND food in one trip: medicine first, each tray confirmed on its own
+  check('tray words for both', core.normaliseTray('medicine and food') === 'BOTH' && core.normaliseTray('both') === 'BOTH' && core.normaliseTray('Food & medicine') === 'BOTH');
+  const both = await idx.actionDispatch({ location: 'Bed 1', tray: 'both' }, { principal: { accountId: 'u1' } });
+  check('both dispatched', both.ok && /medicine and food to Bed 1/.test(both.task.request), JSON.stringify(both));
+  fakeNow += 60 * 1000;
+  let bt = (await svc.getQueue()).tasks.find((t) => t.id === both.task.id);
+  let dash = await svc.getDashboard();
+  const dt = () => dash.tasks.find((t) => t.id === both.task.id);
+  check('both: medicine tray first', bt.status === 'arrived' && dt().waitingTray === 'MED' && dash.state.trays.MED === 'open' && dash.state.trays.FOOD === 'closed', JSON.stringify(dt()));
+  const c1 = await idx.actionCollected({ location: 'Bed 1' }, { principal: { accountId: 'u1' } });
+  check('both: medicine collected, food next', c1.ok && /opens the food tray/.test(c1.note), JSON.stringify(c1));
+  fakeNow += 5 * 1000;
+  const mid = await idx.actionCollected({ location: 'Bed 1' }, {});
+  check('both: no confirm while trays swap', !mid.ok && /no tray is open/.test(mid.error), JSON.stringify(mid));
+  fakeNow += 15 * 1000;
+  dash = await svc.getDashboard();
+  check('both: food tray open second', dt().status === 'arrived' && dt().waitingTray === 'FOOD', JSON.stringify(dt()));
+  const c2 = await idx.actionCollected({ location: 'Bed 1' }, {});
+  check('both: food collected, returns', c2.ok && /returns to base/.test(c2.note));
+  fakeNow += 20 * 1000;
+  bt = (await svc.getQueue()).tasks.find((t) => t.id === both.task.id);
+  check('both: done after two confirmations', bt.status === 'done', bt.status);
+
+  const both2 = await svc.dispatchDelivery({ location: 'Bed 2', tray: 'BOTH' });
+  fakeNow += 60 * 1000;
+  await svc.confirmCollected({ location: 'Bed 2' });
+  fakeNow += 20 * 1000 + 6 * 60000 + 10000;
+  const b2 = (await svc.getQueue()).tasks.find((t) => t.id === both2.task.id);
+  check('both: food not collected -> failed', b2.status === 'failed', b2.status);
+  check('both: says which tray was missed', calls.some((c) => /comment$/.test(c.path) && /Not collected within 6 minutes: the food/.test(JSON.stringify(c.body))));
 
   const stop = await idx.actionStop({}, {});
   check('stop ok', stop.ok);
@@ -192,8 +254,58 @@ const at = (min) => new Date(fakeNow + min * 60000).toISOString();
   check('agent step go -> moving', (await say('running', 'Step 1/4: go to Bed2')) === 'moving');
   check('agent alert ignored', (await say('alert', 'Medicine bay 26 C')) === 'moving');
   check('agent step open -> arrived', (await say('running', 'Step 2/4: open the food tray')) === 'arrived');
+  check('agent waiting stays arrived', (await say('waiting', 'Waiting at Bed2 for the FOOD tray to be collected')) === 'arrived');
+  const pBefore = JSON.parse((await idx.robotApi(req({ type: 'poll' }, tok))).body);
+  check('no collected flag before confirm', pBefore.collected === null);
+  const liveCol = await idx.handler.collected({ payload: { location: 'Bed2' }, context: { accountId: 'u9' } });
+  check('dashboard Collected button', liveCol.ok, JSON.stringify(liveCol));
+  const pAfter = JSON.parse((await idx.robotApi(req({ type: 'poll' }, tok))).body);
+  const pAgain = JSON.parse((await idx.robotApi(req({ type: 'poll' }, tok))).body);
+  check('poll carries collected for the robot', pAfter.collected?.id === tid && pAfter.collected.trays.join() === 'FOOD' && pAgain.collected?.id === tid, JSON.stringify(pAfter));
+  check('agent collected no change', (await say('collected', 'Collected. Closing the FOOD tray in 3 seconds.')) === 'arrived');
   check('agent going home stays arrived', (await say('running', 'Step 4/4: go to Base')) === 'arrived');
   check('live task done', (await say('done', 'Task complete.')) === 'done');
+
+  // live: medicine and food, food not collected -> failed when the robot is back
+  const lb = await svc.dispatchDelivery({ location: 'Bed 1', tray: 'BOTH' });
+  const lp = JSON.parse((await idx.robotApi(req({ type: 'poll' }, tok))).body);
+  check('live both instruction', lp.tasks[0].tray === 'BOTH', JSON.stringify(lp));
+  const say2 = async (state, text, tray) => {
+    await idx.robotApi(req({ type: 'event', data: { type: 'agent_reply', taskId: lb.task.id, status: null, reply: { state, text, tray } } }, tok));
+    return (await svc.getQueue()).tasks.find((t) => t.id === lb.task.id);
+  };
+  await say2('running', 'Step 1/8: going to Bed 1');
+  await say2('running', 'Step 2/8: open MED tray');
+  let lt = await say2('waiting', 'Waiting at Bed 1 for the MED tray to be collected (up to 6 min).', 'MED');
+  check('live both waiting MED', lt.status === 'arrived');
+  const lc = await svc.confirmCollected({ location: 'Bed 1' });
+  const lpc = JSON.parse((await idx.robotApi(req({ type: 'poll' }, tok))).body);
+  check('live both forwards MED', lc.ok && lpc.collected?.trays.join() === 'MED', JSON.stringify(lpc));
+  await say2('collected', 'Collected. Closing the MED tray in 3 seconds.', 'MED');
+  await say2('running', 'Step 5/8: open FOOD tray');
+  lt = await say2('waiting', 'Waiting at Bed 1 for the FOOD tray to be collected (up to 6 min).', 'FOOD');
+  const dashL = await svc.getDashboard();
+  check('live both shows FOOD waiting', dashL.tasks.find((t) => t.id === lb.task.id).waitingTray === 'FOOD');
+  lt = await say2('not_collected', 'Not collected within 6 minutes. Closing the FOOD tray in 3 seconds and returning to base.', 'FOOD');
+  check('live not_collected keeps going', lt.status === 'arrived' && lt.notCollected.join() === 'food', JSON.stringify(lt));
+  lt = await say2('done', 'Task complete.');
+  check('live both ends failed: food missed', lt.status === 'failed', lt.status);
+
+  // A delivery left "moving" (robot or bridge switched off) must not block the queue forever
+  const stuck = await svc.dispatchDelivery({ location: 'Bed 1', tray: 'MED' });
+  await idx.robotApi(req({ type: 'poll' }, tok));
+  await idx.robotApi(req({ type: 'event', data: { type: 'agent_reply', taskId: stuck.task.id, reply: { state: 'running', text: 'Step 1/3: go to Bed 1' } } }, tok));
+  fakeNow += 21 * 60000;
+  await idx.robotApi(req({ type: 'telemetry', data: { bodyTemp: 36.6 } }, tok));
+  const fresh = await svc.dispatchDelivery({ location: 'Bed2', tray: 'FOOD' });
+  const pStuck = JSON.parse((await idx.robotApi(req({ type: 'poll' }, tok))).body);
+  const qStuck = (await svc.getQueue()).tasks;
+  check('stuck delivery failed after 20 min', qStuck.find((t) => t.id === stuck.task.id).status === 'failed');
+  check('next delivery sent after stuck one', pStuck.tasks.length === 1 && pStuck.tasks[0].id === fresh.task.id, JSON.stringify(pStuck));
+  await idx.robotApi(req({ type: 'event', data: { type: 'bridge_started' } }, tok));
+  const qRestart = (await svc.getQueue()).tasks;
+  check('bridge restart closes in-flight delivery', qRestart.find((t) => t.id === fresh.task.id).status === 'failed');
+  check('restart reason commented in Jira', calls.some((c) => /comment$/.test(c.path) && /bridge restarted/.test(JSON.stringify(c.body))));
 
   fakeNow += 60000;
   await idx.robotApi(req({ type: 'telemetry', data: { bodyTemp: 37, estop: true } }, tok));
@@ -228,8 +340,31 @@ const at = (min) => new Date(fakeNow + min * 60000).toISOString();
     check(`falls back to app when user ${mode}`, fb.ok && fb.task.jira && last.as === 'app' && fb.task.requesterRecorded === false && !JSON.stringify(last.body.fields.description).includes('Reporter is'), JSON.stringify(fb));
   }
   userAuth.mode = 'ok';
-  const robotMade = calls.filter((c) => c.method === 'POST' && /comment|transitions/.test(c.path));
+  const robotMade = calls.filter((c) => c.method === 'POST' && /comment|transitions/.test(c.path) && !/Collection (of the \w+ )?confirmed/.test(JSON.stringify(c.body)));
   check('robot updates always as app', robotMade.length > 0 && robotMade.every((c) => c.as === 'app'));
+  // Usage: an idle robot check-in must not read the sensor history or write anything
+  const io = () => { const r = { reads: [...__io.reads], writes: [...__io.writes] }; __io.reads.length = 0; __io.writes.length = 0; return r; };
+  await svc.stopRobot({});
+  await idx.robotApi(req({ type: 'poll' }, tok));
+  io();
+  await idx.robotApi(req({ type: 'poll' }, tok));
+  const idle = io();
+  check('idle poll reads only small items', idle.reads.every((k) => ['config', 'tasks', 'commands'].includes(k)), idle.reads.join());
+  check('idle poll writes nothing', idle.writes.length === 0, idle.writes.join());
+  await idx.tick();
+  const t1 = io();
+  check('live tick reads no history', !t1.reads.includes('history') && !t1.reads.includes('tasks'), t1.reads.join());
+  await svc.resetData('demo');
+  io();
+  await idx.tick();
+  const t2 = io();
+  check('demo tick does no work when nobody looks', t2.writes.length === 0 && t2.reads.join() === 'config,state', JSON.stringify(t2));
+  await idx.handler.getDashboard({ context: {} });
+  const d1 = io();
+  check('dashboard in demo catches up on open', d1.reads.includes('history') && d1.writes.includes('history'));
+  await idx.actionQueue();
+  const q1 = io();
+  check('queue read in demo stays the same', q1.reads.includes('tasks'));
   const size = JSON.stringify([...__mem.values()]).length;
   check('storage small', size < 200000, size);
 }
