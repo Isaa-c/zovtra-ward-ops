@@ -1,0 +1,1991 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Airotix ARM 2026 — Operator Console</title>
+<script src="roslib.min.js" onerror="window.__noRoslib=true"></script>
+<script>
+/* The error handler above fires while <head> is still parsing, so #libwarn
+   does not exist yet — touching it there threw a null reference. Flag it and
+   act once the document is ready. */
+window.addEventListener('DOMContentLoaded', function(){
+  if (window.__noRoslib || typeof ROSLIB === 'undefined'){
+    var w = document.getElementById('libwarn');
+    if (w) w.style.display = 'block';
+  }
+});
+</script>
+<style>
+:root{
+  --void:#080b11;
+  --panel:#0f141d;
+  --panel-2:#161d29;
+  --line:#232d3d;
+  --ink:#e9eef6;
+  --ink-dim:#7688a0;
+  --brand:#0d47a1;        /* Airotix blue, as drawn */
+  --signal:#6ea8ff;       /* the same blue, lifted to read on dark ground */
+  --signal-deep:#1a3f7a;
+  --live:#2ee6a8;
+  --caution:#ffb020;
+  --halt:#ff4d5e;
+  /* one accent per domain, so a glance tells you which system you are reading */
+  --c-patient:#2ee6a8;
+  --c-bay:#ffb020;
+  --c-tray:#a78bfa;
+  --c-uv:#22d3ee;
+  --c-nav:#6ea8ff;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{background:var(--void);color:var(--ink);overflow:hidden;
+  font:14px/1.45 "IBM Plex Sans",-apple-system,Segoe UI,Roboto,sans-serif}
+.mono{font-family:"IBM Plex Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+
+#app{display:grid;grid-template-rows:62px 1fr;height:100%}
+
+/* ================= top bar — everything here stays visible ================= */
+header{
+  display:flex;align-items:center;gap:14px;padding:0 14px;
+  background:linear-gradient(180deg,#131b28,#0f141d);
+  border-bottom:1px solid var(--line);
+}
+.brand{display:flex;align-items:center;gap:9px;flex:0 0 auto}
+.brand img{height:32px;width:auto;display:block}
+.brand .txt{line-height:1.1}
+.brand .n1{font:700 14px/1 "IBM Plex Sans",sans-serif;letter-spacing:-.3px}
+.brand .n2{font-size:9px;letter-spacing:.17em;text-transform:uppercase;color:var(--ink-dim)}
+
+.sep{width:1px;height:32px;background:var(--line);flex:0 0 auto}
+.spacer{flex:1}
+
+/* live radar */
+.radar{display:flex;align-items:center;gap:9px;flex:0 0 auto}
+#sweep{display:block;border-radius:50%;background:#0b1017;
+  border:1px solid var(--line)}
+.radar .meta{line-height:1.2}
+.radar .meta .a{font:600 11.5px/1 "IBM Plex Mono",monospace;color:var(--live)}
+.radar .meta .a.dead{color:var(--ink-dim)}
+.radar .meta .b{font-size:9px;letter-spacing:.13em;text-transform:uppercase;color:var(--ink-dim);margin-top:3px}
+
+/* battery */
+.batt{display:flex;align-items:center;gap:10px;flex:0 0 auto;
+  background:var(--void);border:1px solid var(--line);border-radius:7px;padding:6px 11px}
+.batt .figs{line-height:1.15}
+.batt .v{font:600 15px/1 "IBM Plex Mono",monospace;color:var(--live)}
+.batt .v.warm{color:var(--caution)} .batt .v.bad{color:var(--halt)}
+.batt .a{font-size:9.5px;font-family:"IBM Plex Mono",monospace;color:var(--ink-dim);margin-top:3px}
+.cellbar{width:52px}
+.cellbar .track{height:6px;background:#0b1017;border:1px solid var(--line);
+  border-radius:3px;overflow:hidden}
+.cellbar .track i{display:block;height:100%;width:0%;background:var(--live);transition:width .5s}
+.cellbar .track i.warm{background:var(--caution)} .cellbar .track i.bad{background:var(--halt)}
+.cellbar .pc{font:600 9.5px/1 "IBM Plex Mono",monospace;color:var(--ink-dim);
+  margin-top:4px;text-align:right}
+
+.link{display:flex;align-items:center;gap:7px;font-size:11.5px;white-space:nowrap;flex:0 0 auto}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--halt)}
+.dot.on{background:var(--live);box-shadow:0 0 0 3px rgba(46,230,168,.14)}
+.dot.wait{background:var(--caution)}
+
+input.host{background:var(--void);border:1px solid var(--line);color:var(--ink);
+  border-radius:5px;padding:6px 9px;width:180px;font-size:11.5px;
+  font-family:"IBM Plex Mono",monospace}
+input.host:focus{outline:none;border-color:var(--signal)}
+
+/* the stop — deliberately the loudest thing on the page */
+#estop{
+  flex:0 0 auto;background:#5c1620;border:1px solid var(--halt);color:#ffe2e5;
+  border-radius:7px;padding:0 20px;height:42px;
+  font:800 13px/1 "IBM Plex Sans",sans-serif;letter-spacing:.11em;text-transform:uppercase;
+  cursor:pointer;transition:.12s;display:flex;align-items:center;gap:9px;
+}
+#estop:hover{background:var(--halt);color:#2a0508}
+#estop:active{transform:translateY(1px)}
+#estop .ring{width:13px;height:13px;border-radius:50%;border:2.5px solid currentColor}
+
+button{background:var(--panel-2);border:1px solid var(--line);color:var(--ink);
+  border-radius:5px;padding:7px 12px;font:600 12.5px/1.2 inherit;cursor:pointer;transition:.12s}
+button:hover:not(:disabled){border-color:var(--signal);color:var(--signal)}
+button:active:not(:disabled){transform:translateY(1px)}
+button:disabled{opacity:.32;cursor:not-allowed}
+button:focus-visible{outline:2px solid var(--signal);outline-offset:2px}
+
+@media (max-width:1080px){ input.host{display:none} .brand .txt{display:none} }
+@media (max-width:760px){ .radar .meta{display:none} #estop{padding:0 13px} }
+
+/* Three columns: what you WATCH on the left, the map in the middle, what you
+   OPERATE on the right. Everything used to share one rail, and once face
+   enrolment was added the controls below it were pushed off the screen. */
+main{display:grid;grid-template-columns:300px 1fr 300px;min-height:0}
+@media (max-width:1400px){main{grid-template-columns:280px 1fr 280px}}
+@media (max-width:1100px){
+  main{grid-template-columns:1fr 1fr;grid-template-rows:1fr auto}
+  #stage{grid-column:1 / -1}
+  aside{max-height:52vh}
+}
+@media (max-width:700px){
+  main{grid-template-columns:1fr;grid-template-rows:1fr auto auto}
+  #stage{grid-column:auto}
+  aside{max-height:44vh}
+}
+
+/* ================= map ================= */
+#stage{position:relative;background:var(--void);overflow:hidden;min-height:0}
+#map{display:block;width:100%;height:100%;cursor:crosshair;touch-action:none}
+.ov{position:absolute;pointer-events:none;font-family:"IBM Plex Mono",monospace;font-size:11px;
+  background:rgba(8,11,17,.86);border:1px solid var(--line);border-radius:6px;
+  padding:8px 11px;backdrop-filter:blur(6px)}
+#hud{top:12px;left:12px;display:flex;flex-direction:column;gap:4px}
+#hud div{display:flex;gap:10px}
+#hud .k{color:var(--ink-dim);width:44px}
+#hud .v{color:var(--signal)}
+#cursor{bottom:12px;left:12px;color:var(--ink-dim)}
+#hint{bottom:12px;right:12px;color:var(--ink-dim)}
+#zoombar{position:absolute;top:12px;right:12px;display:flex;flex-direction:column;gap:6px}
+#zoombar button{width:34px;height:34px;padding:0;font-size:15px}
+
+/* ================= rail ================= */
+aside{background:var(--panel);overflow-y:auto}
+aside.watch{border-right:1px solid var(--line);order:-1}
+aside.operate{border-left:1px solid var(--line)}
+@media (max-width:1100px){
+  aside{border-left:none;border-right:none;border-top:1px solid var(--line)}
+  aside.watch{order:0}
+}
+section.b{border-bottom:1px solid var(--line);padding:13px 14px}
+h2{font-size:10px;letter-spacing:.17em;text-transform:uppercase;color:var(--ink-dim);
+  font-weight:600;margin-bottom:10px;display:flex;align-items:center;gap:8px}
+h2:before{content:"";width:3px;height:12px;border-radius:2px;background:var(--accent,var(--signal))}
+section.b{--accent:var(--signal)}
+section.b.patient{--accent:var(--c-patient)}
+section.b.bay{--accent:var(--c-bay)}
+section.b.tray{--accent:var(--c-tray)}
+section.b.uv{--accent:var(--c-uv)}
+section.b.nav{--accent:var(--c-nav)}
+section.b .cell{border-left:2px solid color-mix(in srgb, var(--accent) 45%, var(--line))}
+section.b .toggle.on{background:color-mix(in srgb, var(--accent) 28%, #0b1017);
+  border-color:var(--accent)}
+section.b .toggle.on:after{background:var(--accent)}
+
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.cell{background:var(--void);border:1px solid var(--line);border-radius:6px;padding:8px 9px}
+.cell .lbl{font-size:9px;letter-spacing:.1em;text-transform:uppercase;color:var(--ink-dim);margin-bottom:3px}
+.cell .val{font-family:"IBM Plex Mono",monospace;font-size:15px;color:var(--ink-dim)}
+.cell .val.live{color:var(--signal)}
+.cell .val.good{color:var(--live)}
+.cell .val.warm{color:var(--caution)}
+.cell .val.bad{color:var(--halt)}
+.cell .sub{font-family:"IBM Plex Mono",monospace;font-size:10px;color:var(--ink-dim);margin-top:2px}
+
+.sw{display:flex;align-items:center;gap:9px;padding:7px 9px;background:var(--void);
+  border:1px solid var(--line);border-radius:6px;margin-bottom:6px}
+.sw .nm{flex:1;font-size:12.5px}
+.sw .nm small{display:block;font-size:10px;color:var(--ink-dim);margin-top:1px;line-height:1.3}
+.toggle{position:relative;width:40px;height:22px;border-radius:11px;background:#1d2634;
+  border:1px solid var(--line);cursor:pointer;flex:0 0 auto;transition:.15s;padding:0}
+.toggle:after{content:"";position:absolute;top:2px;left:2px;width:16px;height:16px;
+  border-radius:50%;background:var(--ink-dim);transition:.15s}
+.toggle.on{background:var(--signal-deep);border-color:var(--signal)}
+.toggle.on:after{left:20px;background:var(--signal)}
+.toggle:disabled{opacity:.3;cursor:not-allowed}
+.toggle:hover:not(:disabled){border-color:var(--signal)}
+.lockmsg{font-size:10.5px;color:var(--caution);padding:0 9px 8px;line-height:1.4}
+
+.loclist{display:flex;flex-direction:column;gap:6px;margin-bottom:10px}
+.loc{display:flex;align-items:center;gap:7px;background:var(--void);
+  border:1px solid var(--line);border-radius:6px;padding:6px 9px}
+.loc .nm{flex:1;font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.loc .co{font-family:"IBM Plex Mono",monospace;font-size:10px;color:var(--ink-dim)}
+.loc button{padding:4px 9px;font-size:11px}
+.loc button.x{padding:4px 7px;color:var(--ink-dim)}
+.loc button.x:hover{border-color:var(--halt);color:var(--halt)}
+.empty{color:var(--ink-dim);font-size:12px;line-height:1.5;border:1px dashed var(--line);
+  border-radius:6px;padding:12px;text-align:center}
+.row{display:flex;gap:7px}.row button{flex:1}
+.note{font-size:11px;color:var(--ink-dim);line-height:1.5}
+
+#toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%) translateY(18px);
+  background:var(--panel-2);border:1px solid var(--line);border-radius:7px;padding:10px 18px;
+  font-size:13px;opacity:0;pointer-events:none;transition:.22s;z-index:50;max-width:88vw}
+#toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+#toast.ok{border-color:var(--live)} #toast.bad{border-color:var(--halt)}
+
+#libwarn{display:none;position:fixed;inset:0;background:var(--void);z-index:99;padding:40px;line-height:1.7}
+#libwarn code{background:var(--panel-2);padding:2px 6px;border-radius:4px;font-family:monospace}
+/* ---------------- view switch ---------------- */
+.views{display:flex;gap:2px;background:var(--void);border:1px solid var(--line);
+  border-radius:6px;padding:2px;flex:0 0 auto}
+.views button{background:transparent;border:none;padding:6px 14px;border-radius:4px;
+  font:600 11.5px/1 inherit;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-dim)}
+.views button.on{background:var(--signal-deep);color:var(--signal)}
+.views button:hover:not(.on){color:var(--ink)}
+
+
+/* ---------------- patient camera ---------------- */
+section.b.cam h2{justify-content:space-between}
+.srcsw{display:flex;gap:2px;background:var(--void);border:1px solid var(--line);
+  border-radius:5px;padding:2px}
+.srcsw button{background:transparent;border:none;padding:3px 9px;border-radius:3px;
+  font:600 9px/1 inherit;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-dim)}
+.srcsw button.on{background:color-mix(in srgb,var(--c-patient) 26%,#0b1017);
+  color:var(--c-patient)}
+.srcsw button:hover:not(.on){color:var(--ink)}
+#camfull .bar .srcsw button{padding:5px 12px;font-size:10px}
+
+section.b.cam{--accent:var(--c-patient);position:sticky;top:0;z-index:6;
+  background:var(--panel);box-shadow:0 6px 14px -8px rgba(0,0,0,.8)}
+.camwrap{position:relative;background:#05080d;border:1px solid var(--line);
+  border-radius:7px;overflow:hidden;aspect-ratio:16/9;cursor:zoom-in}
+.camwrap img{width:100%;height:100%;object-fit:cover;display:block;
+  position:absolute;inset:0}
+.camwrap img.hide{visibility:hidden}
+#zoomwrap img{width:auto;height:auto;max-width:100%;max-height:100%;
+  object-fit:contain;position:static}
+#zoomwrap img.hide{display:none}
+.camwrap .off{position:absolute;inset:0;display:flex;flex-direction:column;
+  align-items:center;justify-content:center;gap:6px;color:var(--ink-dim);
+  font-size:11.5px;text-align:center;padding:12px;background:#05080d}
+.camwrap .off b{color:var(--caution);font-size:11px;letter-spacing:.1em;text-transform:uppercase}
+.camwrap .badge{position:absolute;top:7px;left:7px;display:flex;align-items:center;gap:5px;
+  background:rgba(5,8,13,.75);border-radius:4px;padding:3px 7px;
+  font:600 9px/1 "IBM Plex Sans",sans-serif;letter-spacing:.13em;text-transform:uppercase;
+  color:var(--c-patient)}
+.camwrap .badge i{width:6px;height:6px;border-radius:50%;background:var(--c-patient);
+  animation:simpulse 2s ease-in-out infinite}
+.camwrap .expand{position:absolute;bottom:7px;right:7px;background:rgba(5,8,13,.75);
+  border:1px solid var(--line);border-radius:4px;padding:4px 8px;font-size:10px;
+  color:var(--ink-dim);pointer-events:none}
+.camwrap .badge b{font-weight:700}
+.camwrap .loading{position:absolute;inset:0;display:flex;align-items:center;
+  justify-content:center;background:#05080d;color:var(--ink-dim);font-size:11.5px}
+.camline{display:flex;align-items:center;gap:7px;margin-top:7px}
+.camline input{flex:1;background:var(--void);border:1px solid var(--line);
+  color:var(--ink);border-radius:5px;padding:5px 8px;font-size:10.5px;
+  font-family:"IBM Plex Mono",monospace}
+.camline input:focus{outline:none;border-color:var(--c-patient)}
+.camline button{padding:5px 10px;font-size:10.5px}
+.camline .lbl{font-size:9px;letter-spacing:.1em;text-transform:uppercase;
+  color:var(--ink-dim)}
+
+/* full screen view */
+/* Enlarging puts the video where the map lives, so the rail and its readings
+   stay on screen and scrollable — a doctor watching a patient still needs the
+   numbers beside them. */
+#camfull{display:none;position:absolute;inset:0;z-index:20;background:#04060a;
+  flex-direction:column}
+#camfull.on{display:flex}
+#camfull .bar{display:flex;align-items:center;gap:12px;padding:11px 15px;
+  background:var(--panel);border-bottom:1px solid var(--line)}
+#camfull .bar .ttl{font:600 13px/1 "IBM Plex Sans",sans-serif}
+#camfull .bar .sp{flex:1}
+#camfull .vitals{display:flex;gap:16px;font-family:"IBM Plex Mono",monospace;font-size:12px}
+#camfull .vitals span{color:var(--ink-dim)}
+#camfull .vitals b{color:var(--c-patient);font-weight:600}
+#camfull .vitals b.warm{color:var(--caution)} #camfull .vitals b.bad{color:var(--halt)}
+#camfull .stage{flex:1;display:flex;align-items:center;justify-content:center;
+  background:#04060a;min-height:0;padding:10px}
+#camBigMsg{position:absolute;inset:0;display:none;align-items:center;
+  justify-content:center;flex-direction:column;gap:8px;background:#04060a;
+  color:var(--ink-dim);font-size:13px;text-align:center;padding:24px}
+#camBigMsg.on{display:flex}
+#camBigMsg b{color:var(--caution);font-size:11px;letter-spacing:.12em;
+  text-transform:uppercase}
+#camfull img{max-width:100%;max-height:100%;object-fit:contain;border-radius:6px}
+/* the same <img> serves both views — see the note in the script */
+#zoomwrap img{width:auto;height:auto;max-width:100%;max-height:100%;object-fit:contain}
+@media (max-width:640px){#camfull .vitals{display:none}}
+
+
+
+/* ---- layout editing ----
+   Cards are static until you press Edit layout. Rearranging by accident while
+   reading a chart would be worse than the inconvenience of one extra press. */
+  content:"";position:absolute;inset:4px;border:2px solid var(--signal);border-radius:2px}
+  user-select:none;touch-action:none}
+  box-shadow:0 14px 34px -10px rgba(0,0,0,.85);cursor:grabbing;opacity:.94}
+  border-radius:9px;background:rgba(110,168,255,.07);pointer-events:none;z-index:5}
+  padding:2px 0 4px}
+
+/* ---- rearrangeable trends ---- */
+.card{position:relative}
+.card.drag{opacity:.4}
+.card.over{outline:2px dashed var(--signal);outline-offset:3px}
+.card h3 .lhs{display:flex;align-items:center;gap:7px}
+
+
+/* ---- camera zoom ----
+   Digital zoom on the received frame. The stream stays 720p, so a doctor
+   leaning in on a wound or a drip site trades sharpness for reach; raising
+   the stream resolution would cost WiFi bandwidth the navigation needs. */
+#camfull .stage{overflow:hidden;position:relative}
+#zoomwrap{transform-origin:center center;transition:transform .08s linear;
+  will-change:transform;max-width:100%;max-height:100%;display:flex}
+#camfull .stage.grab{cursor:grab}
+#camfull .stage.grabbing{cursor:grabbing}
+.zoomctl{display:flex;align-items:center;gap:5px}
+.zoomctl button{width:30px;height:30px;padding:0;font-size:15px;line-height:1}
+.zoomctl .lvl{font:600 11px/1 "IBM Plex Mono",monospace;color:var(--ink-dim);
+  min-width:38px;text-align:center}
+.zoomhint{position:absolute;bottom:10px;left:50%;transform:translateX(-50%);
+  background:rgba(5,8,13,.8);border:1px solid var(--line);border-radius:5px;
+  padding:5px 11px;font-size:10.5px;color:var(--ink-dim);pointer-events:none;
+  opacity:0;transition:opacity .3s}
+#camfull .stage:hover .zoomhint{opacity:1}
+
+/* ---------------- trends ---------------- */
+#trends{display:none;overflow-y:auto;background:var(--void);padding:14px}
+#trends.show{display:block}
+main.hide{display:none}
+
+/* A FIXED grid, deliberately.
+   This started as a drag-and-drop layout with absolute positioning. It kept
+   producing new ways to break — cards overlapping when the window narrowed,
+   controls buried under a neighbour, a saved arrangement outliving the cards
+   it described. None of that is worth it for a panel you look at rather than
+   rearrange. Plain CSS grid: each gauge sits beside its own graph, one sensor
+   per row, and it cannot overlap at any width. */
+.tgrid{display:grid;gap:12px;grid-template-columns:minmax(210px,1fr) 3fr;
+  align-items:stretch}
+@media (max-width:900px){.tgrid{grid-template-columns:1fr}}
+.card{display:flex;flex-direction:column;min-height:232px;overflow:hidden}
+.card .chartbox{flex:1;min-height:0}
+.card .chartbox canvas{height:100%}
+.card .gauge{flex:1;justify-content:center;min-height:0}
+.card h3{font-size:10px;letter-spacing:.16em;text-transform:uppercase;color:var(--ink-dim);
+  font-weight:600;margin-bottom:10px;display:flex;justify-content:space-between;align-items:center}
+.card{border-top:2px solid color-mix(in srgb, var(--accent,var(--signal)) 55%, transparent)}
+.card.pt{--accent:var(--c-patient)} .card.bay{--accent:var(--c-bay)}
+.card.pw{--accent:var(--live)}      .card.dv{--accent:var(--c-nav)}
+
+
+.gauge{display:flex;flex-direction:column;align-items:center;gap:2px}
+.gauge canvas{display:block}
+.gauge .read{font:600 21px/1 "IBM Plex Mono",monospace;color:var(--signal);margin-top:-26px}
+.gauge .read.warm{color:var(--caution)} .gauge .read.bad{color:var(--halt)}
+.gauge .read.good{color:var(--live)} .gauge .read.none{color:var(--ink-dim)}
+.gauge .unit{font-size:10px;color:var(--ink-dim);margin-top:6px}
+.gauge .ends{display:flex;justify-content:space-between;width:100%;
+  font:10px/1 "IBM Plex Mono",monospace;color:var(--ink-dim);margin-top:2px}
+
+.tools{display:flex;gap:5px;align-items:center}
+.dl{padding:3px 8px;font-size:9.5px;letter-spacing:.06em;border-radius:4px;
+  background:var(--void);border:1px solid var(--line);color:var(--ink-dim)}
+.dl:hover{border-color:var(--accent,var(--signal));color:var(--accent,var(--signal))}
+
+#simbar{display:none;align-items:center;gap:10px;margin-bottom:13px;padding:9px 13px;
+  border:1px solid var(--caution);border-radius:7px;
+  background:repeating-linear-gradient(45deg,rgba(255,176,32,.09),rgba(255,176,32,.09) 10px,
+    rgba(255,176,32,.03) 10px,rgba(255,176,32,.03) 20px)}
+#simbar.on{display:flex}
+#simbar b{color:var(--caution);font-size:11px;letter-spacing:.13em;text-transform:uppercase}
+#simbar span{font-size:11.5px;color:var(--ink-dim);flex:1}
+#simdot{width:9px;height:9px;border-radius:50%;background:var(--caution);flex:0 0 auto;
+  animation:simpulse 1.6s ease-in-out infinite}
+@keyframes simpulse{0%,100%{opacity:1}50%{opacity:.25}}
+.simtag{display:none;position:fixed;top:70px;left:50%;transform:translateX(-50%);
+  background:var(--caution);color:#231400;font:700 10px/1 "IBM Plex Sans",sans-serif;
+  letter-spacing:.16em;text-transform:uppercase;padding:5px 14px;border-radius:0 0 6px 6px;
+  z-index:40}
+.simtag.on{display:block}
+
+.tbar{display:flex;align-items:center;gap:10px;margin-bottom:13px;flex-wrap:wrap}
+.tbar .lead{font-size:11.5px;color:var(--ink-dim);flex:1;min-width:220px;line-height:1.5}
+.tbar button{padding:7px 13px;font-size:11.5px}
+
+.range{display:flex;gap:2px}
+.range button{padding:3px 9px;font-size:10px;letter-spacing:.05em;border-radius:4px;
+  background:var(--void);border:1px solid var(--line);color:var(--ink-dim)}
+.range button.on{background:var(--signal-deep);border-color:var(--signal);color:var(--signal)}
+
+.chartbox{position:relative}
+.chartbox canvas{display:block;width:100%;height:150px}
+.legend{display:flex;gap:14px;margin-top:8px;font-size:10.5px;color:var(--ink-dim)}
+.legend i{display:inline-block;width:9px;height:2.5px;border-radius:2px;margin-right:5px;
+  vertical-align:middle}
+.nodata{color:var(--ink-dim);font-size:11.5px;text-align:center;padding:52px 0}
+
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+
+<div id="libwarn">
+  <h1 style="color:#ff4d5e;font-size:18px;margin-bottom:14px">roslib.min.js not found</h1>
+  <p>This console needs the ROS JavaScript library beside it. On the UNO Q:</p>
+  <p style="margin:14px 0"><code>cd /home/arduino/arm_ws/web</code></p>
+  <p><code>wget https://cdn.jsdelivr.net/npm/roslib@1/build/roslib.min.js</code></p>
+  <p style="margin-top:14px">Then reload.</p>
+</div>
+
+<div id="app">
+  <header>
+    <div class="brand">
+      <img src="data:image/png;base64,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" alt="Airotix Technologies">
+      <div class="txt">
+        <div class="n1">ARM 2026</div>
+        <div class="n2">Operator</div>
+      </div>
+    </div>
+
+    <div class="sep"></div>
+
+    <div class="radar">
+      <canvas id="sweep" width="88" height="88" style="width:44px;height:44px"></canvas>
+      <div class="meta">
+        <div class="a dead" id="scanRate">—</div>
+        <div class="b">Lidar</div>
+      </div>
+    </div>
+
+    <div class="views">
+      <button id="vMap" class="on">Map</button>
+      <button id="vTrends">Trends</button>
+    </div>
+
+    <div class="spacer"></div>
+
+    <input class="host mono" id="host" value="" placeholder="ws://host:9090" spellcheck="false">
+    <button id="conn">Connect</button>
+    <div class="link"><span class="dot" id="dot"></span><span id="linktext">Offline</span></div>
+
+    <button id="estop"><span class="ring"></span>Stop</button>
+  </header>
+
+  <main>
+        <aside class="watch">
+      <section class="b cam">
+        <h2>Patient camera
+          <span class="srcsw" id="srcRail">
+            <button data-src="amb" class="on">AI cam</button>
+            <button data-src="usb">Webcam</button>
+          </span>
+        </h2>
+        <div class="camwrap" id="camBox">
+          <img id="camImg" alt="Patient view">
+          <img id="camImg2" alt="Patient view" class="hide">
+          <div class="badge"><i></i><b id="camWhich">AI cam</b></div>
+          <div class="expand">Tap to enlarge</div>
+          <div class="loading" id="camLoad" style="display:none">Connecting...</div>
+          <div class="off" id="camOff" style="display:none">
+            <b>No video</b>
+            <span id="camOffMsg">No frames from this camera. Try the other
+              source, or check the board has power and is on this network.</span>
+          </div>
+        </div>
+        <div class="camline">
+          <span class="lbl">AI cam</span>
+          <input id="ambHostIn" spellcheck="false" title="Address of the AMB82 board">
+          <button id="ambHostSet">Set</button>
+        </div>
+      </section>
+
+      <section class="b patient">
+        <h2>Patient</h2>
+        <div class="grid2">
+          <div class="cell">
+            <div class="lbl">Body temp</div>
+            <div class="val" id="tBody">—</div>
+            <div class="sub" id="tBodyNote">no reading</div>
+          </div>
+          <div class="cell">
+            <div class="lbl">Sanitizer</div>
+            <div class="val" id="tSan">—</div>
+            <div class="sub">automatic, on hand detect</div>
+          </div>
+        </div>
+      </section>
+
+      <section class="b bay">
+        <h2>Storage bays</h2>
+        <div class="grid2">
+          <div class="cell">
+            <div class="lbl">Medicine bay</div>
+            <div class="val" id="tMedT">—</div>
+            <div class="sub" id="tMedH">humidity —</div>
+          </div>
+          <div class="cell">
+            <div class="lbl">Food bay</div>
+            <div class="val" id="tFoodT">—</div>
+            <div class="sub" id="tFoodH">humidity —</div>
+          </div>
+        </div>
+      </section>
+    </aside>
+
+    <div id="stage">
+      <canvas id="map"></canvas>
+      <div class="ov" id="hud">
+        <div><span class="k">X</span><span class="v" id="px">—</span></div>
+        <div><span class="k">Y</span><span class="v" id="py">—</span></div>
+        <div><span class="k">HDG</span><span class="v" id="pth">—</span></div>
+      </div>
+      <div class="ov" id="cursor">—</div>
+      <div class="ov" id="hint">Tap the map to send the robot there</div>
+      <div id="camfull">
+        <div class="bar">
+    <span class="ttl">Patient camera</span>
+    <div class="vitals">
+      <span>Body <b id="fvBody">--</b> &deg;C</span>
+      <span>Med bay <b id="fvMed">--</b> &deg;C</span>
+      <span>Food bay <b id="fvFood">--</b> &deg;C</span>
+    </div>
+    <span class="srcsw" id="srcFull">
+      <button data-src="amb" class="on">AI cam</button>
+      <button data-src="usb">Webcam</button>
+    </span>
+    <div class="sp"></div>
+    <div class="zoomctl">
+      <button id="zOut" title="Zoom out">&minus;</button>
+      <span class="lvl" id="zLvl">1.0&times;</span>
+      <button id="zIn" title="Zoom in">+</button>
+      <button id="zRst" title="Reset" style="width:auto;padding:0 10px;font-size:11px">Fit</button>
+    </div>
+    <button id="camClose">Close</button>
+  </div>
+  <div class="stage" id="camStage">
+    <div id="zoomwrap"></div>
+    <div id="camBigMsg"><b>No video</b><span id="camBigTxt">Connecting...</span></div>
+    <div class="zoomhint">Scroll to zoom &middot; drag to pan &middot; double-click to reset</div>
+  </div>
+</div>
+      <div id="zoombar">
+        <button id="zin" title="Zoom in">+</button>
+        <button id="zout" title="Zoom out">−</button>
+        <button id="zfit" title="Fit map" style="font-size:10px">FIT</button>
+      </div>
+    </div>
+
+    <aside class="operate">
+      <section class="b tray">
+        <h2>Trays</h2>
+        <div class="sw">
+          <span class="nm">Medicine tray<small>Open to deliver medication</small></span>
+          <button class="toggle" id="swMedTray" data-cmd="TRAY MED"></button>
+        </div>
+        <div class="sw">
+          <span class="nm">Food tray<small>Open to deliver a meal</small></span>
+          <button class="toggle" id="swFoodTray" data-cmd="TRAY FOOD"></button>
+        </div>
+      </section>
+
+      <section class="b uv">
+        <h2>Disinfection</h2>
+        <div class="sw">
+          <span class="nm">Floor disinfection<small>Main UV lamp, disinfects the floor</small></span>
+          <button class="toggle" id="swFloor" data-cmd="RELAY FLOOR"></button>
+        </div>
+        <div class="sw">
+          <span class="nm">Bay UV lamps<small>Inside the medicine and food bays</small></span>
+          <button class="toggle" id="swUv" data-cmd="RELAY UV"></button>
+        </div>
+      </section>
+
+      <section class="b nav">
+        <h2>Navigation</h2>
+        <div class="grid2">
+          <div class="cell"><div class="lbl">Localisation</div><div class="val" id="nLoc">—</div></div>
+          <div class="cell"><div class="lbl">Nav2</div><div class="val" id="nNav">—</div></div>
+          <div class="cell"><div class="lbl">Drive mode</div><div class="val" id="nMode">—</div></div>
+          <div class="cell"><div class="lbl">Last goal</div><div class="val" id="nGoal">—</div></div>
+        </div>
+        <div class="empty" id="nBoot" style="display:none"></div>
+      </section>
+
+      <section class="b nav">
+        <h2>Saved locations</h2>
+        <div class="loclist" id="locs"></div>
+        <div class="row">
+          <button id="save">Save this spot</button>
+          <button id="clear">Clear all</button>
+        </div>
+      </section>
+
+      <section class="b nav">
+        <h2>Robot</h2>
+        <div class="grid2">
+          <div class="cell"><div class="lbl">Position</div><div class="val" id="tPos">—</div></div>
+          <div class="cell"><div class="lbl">Heading</div><div class="val" id="tHdg">—</div></div>
+          <div class="cell"><div class="lbl">Speed</div><div class="val" id="tSpd">—</div></div>
+          <div class="cell"><div class="lbl">Transmitter</div><div class="val" id="tRc">—</div></div>
+        </div>
+      </section>
+    </aside>
+  </main>
+
+  <div id="trends">
+    <div id="simbar">
+      <span id="simdot"></span>
+      <b>Simulated</b>
+      <span>These readings are generated for demonstration. Nothing here came from the
+        robot, and exports are named SIMULATED so they cannot be mistaken for real data.</span>
+      <button id="simOff">Stop</button>
+    </div>
+    <div class="tbar">
+      <button id="demo" style="display:none">Demo data</button>
+      <button id="dlAll">Export all as CSV</button>
+      <button id="dlClear">Clear history</button>
+    </div>
+    <div class="tgrid">
+
+      <div class="card pt" draggable="true">
+        <h3><span class="lhs">Patient body temp</span></h3>
+        <div class="gauge">
+          <canvas id="gBody" width="220" height="124"></canvas>
+          <div class="read none" id="rBody">--</div>
+          <div class="unit">&deg;C &middot; <span id="nBody">no reading</span></div>
+          <div class="ends"><span>30</span><span>42</span></div>
+        </div>
+      </div>
+
+      <div class="card pt" draggable="true">
+        <h3><span class="lhs">Body temperature</span>
+          <span class="tools">
+            <button class="dl" data-csv="body" data-name="body-temperature" data-range="chBody">CSV</button>
+            <button class="dl" data-png="chBody" data-name="body-temperature">PNG</button>
+            <span class="range" data-for="chBody">
+            <button data-r="60">LIVE</button>
+            <button data-r="600">10 M</button>
+            <button data-r="3600" class="on">1 H</button>
+          </span>
+          </span>
+        </h3>
+        <div class="chartbox"><canvas id="chBody"></canvas></div>
+        <div class="legend"><span><i style="background:#6ea8ff"></i>body &deg;C</span></div>
+      </div>
+
+      <div class="card bay" draggable="true">
+        <h3><span class="lhs">Medicine bay</span></h3>
+        <div class="gauge">
+          <canvas id="gMedT" width="220" height="124"></canvas>
+          <div class="read none" id="rMedT">--</div>
+          <div class="unit">&deg;C &middot; humidity <span id="rMedH">--</span>%</div>
+          <div class="ends"><span>0</span><span>50</span></div>
+        </div>
+      </div>
+
+      <div class="card bay" draggable="true">
+        <h3><span class="lhs">Medicine bay climate</span>
+          <span class="tools">
+            <button class="dl" data-csv="medT,medH" data-name="medicine-bay" data-range="chMed">CSV</button>
+            <button class="dl" data-png="chMed" data-name="medicine-bay">PNG</button>
+            <span class="range" data-for="chMed">
+            <button data-r="60">LIVE</button>
+            <button data-r="600">10 M</button>
+            <button data-r="3600" class="on">1 H</button>
+          </span>
+          </span>
+        </h3>
+        <div class="chartbox"><canvas id="chMed"></canvas></div>
+        <div class="legend">
+          <span><i style="background:#6ea8ff"></i>temp &deg;C</span>
+          <span><i style="background:#ffb020"></i>humidity %</span>
+        </div>
+      </div>
+
+      <div class="card bay" draggable="true">
+        <h3><span class="lhs">Food bay</span></h3>
+        <div class="gauge">
+          <canvas id="gFoodT" width="220" height="124"></canvas>
+          <div class="read none" id="rFoodT">--</div>
+          <div class="unit">&deg;C &middot; humidity <span id="rFoodH">--</span>%</div>
+          <div class="ends"><span>0</span><span>50</span></div>
+        </div>
+      </div>
+
+      <div class="card bay" draggable="true">
+        <h3><span class="lhs">Food bay climate</span>
+          <span class="tools">
+            <button class="dl" data-csv="foodT,foodH" data-name="food-bay" data-range="chFood">CSV</button>
+            <button class="dl" data-png="chFood" data-name="food-bay">PNG</button>
+            <span class="range" data-for="chFood">
+            <button data-r="60">LIVE</button>
+            <button data-r="600">10 M</button>
+            <button data-r="3600" class="on">1 H</button>
+          </span>
+          </span>
+        </h3>
+        <div class="chartbox"><canvas id="chFood"></canvas></div>
+        <div class="legend">
+          <span><i style="background:#6ea8ff"></i>temp &deg;C</span>
+          <span><i style="background:#ffb020"></i>humidity %</span>
+        </div>
+      </div>
+
+      <div class="card dv" draggable="true">
+        <h3><span class="lhs">Drive speed</span></h3>
+        <div class="gauge">
+          <canvas id="gSpd" width="220" height="124"></canvas>
+          <div class="read none" id="rSpd">--</div>
+          <div class="unit">m/s</div>
+          <div class="ends"><span>0</span><span>0.5</span></div>
+        </div>
+      </div>
+
+      <div class="card dv" draggable="true">
+        <h3><span class="lhs">Drive speed</span>
+          <span class="tools">
+            <button class="dl" data-csv="spd" data-name="drive-speed" data-range="chSpd">CSV</button>
+            <button class="dl" data-png="chSpd" data-name="drive-speed">PNG</button>
+            <span class="range" data-for="chSpd">
+            <button data-r="60" class="on">LIVE</button>
+            <button data-r="600">10 M</button>
+            <button data-r="3600">1 H</button>
+          </span>
+          </span>
+        </h3>
+        <div class="chartbox"><canvas id="chSpd"></canvas></div>
+        <div class="legend"><span><i style="background:#6ea8ff"></i>m/s</span></div>
+      </div>
+
+    </div>
+  </div>
+</div>
+
+<div class="simtag" id="simtag">Simulated data</div>
+<div id="toast"></div>
+
+<script>
+/* =====================================================================
+   Airotix ARM 2026 — Operator Console
+   Driving is the transmitter's job. This console plans, monitors and
+   controls the payload; it deliberately has no drive pad.
+   ===================================================================== */
+
+const $ = id => document.getElementById(id);
+let ros = null, connected = false;
+
+let grid = null, pose = null, scan = null;
+let locations = [], mapKey = 'default';
+let view = {scale:40, cx:0, cy:0, fitted:false};
+let pubVel = null, pubGoal = null, pubCmd = null, pubLocs = null, robotLocsSeen = false;
+let lastTel = null;          // most recent telemetry, sampled once a second by the trends view
+
+/* No battery telemetry: the INA219 could not carry the robot's current and
+   has been removed from the hardware. */
+
+/* ------------------------------------------------------------------ */
+let toastTimer;
+function toast(msg, kind){
+  const t = $('toast');
+  t.textContent = msg;
+  t.className = 'show ' + (kind||'');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(()=>{ t.className=''; }, 2600);
+}
+function setLink(state, text){
+  $('dot').className = 'dot' + (state==='on'?' on':state==='wait'?' wait':'');
+  $('linktext').textContent = text;
+}
+function set(id, text, cls){
+  const el = $(id);
+  el.textContent = text;
+  el.className = 'val' + (cls?' '+cls:'');
+}
+
+/* ==================== live radar sweep ====================
+   Spins while scans are arriving and fades when they stop, so the
+   header tells you at a glance whether the lidar is really turning. */
+const sw = $('sweep'), sctx = sw.getContext('2d');
+let sweepAngle = 0, lastScanMs = 0, scanCount = 0, scanHz = 0;
+
+setInterval(()=>{ scanHz = scanCount; scanCount = 0; }, 1000);
+
+function drawSweep(){
+  const S = sw.width, C = S/2, R = C-3;
+  const alive = (performance.now() - lastScanMs) < 1200;
+  sctx.clearRect(0,0,S,S);
+
+  // rings
+  sctx.strokeStyle = alive ? 'rgba(110,168,255,.22)' : 'rgba(118,136,160,.16)';
+  sctx.lineWidth = 1.5;
+  [R, R*0.62, R*0.3].forEach(r=>{
+    sctx.beginPath(); sctx.arc(C,C,r,0,7); sctx.stroke();
+  });
+
+  // live returns, squashed into the disc
+  if (alive && scan){
+    sctx.fillStyle = 'rgba(255,176,32,.9)';
+    const maxr = 6.0;                        // metres shown across the disc
+    for (const [x,y] of scan.pts){
+      const d = Math.hypot(x,y);
+      if (d > maxr) continue;
+      const k = (d/maxr)*R;
+      const a = Math.atan2(y,x);
+      sctx.fillRect(C + k*Math.cos(-a) - 1, C + k*Math.sin(-a) - 1, 2.4, 2.4);
+    }
+  }
+
+  // sweeping arm
+  if (alive){
+    sweepAngle += 0.13;
+    const g = sctx.createLinearGradient(C, C,
+      C + R*Math.cos(sweepAngle), C + R*Math.sin(sweepAngle));
+    g.addColorStop(0, 'rgba(46,230,168,.9)');
+    g.addColorStop(1, 'rgba(46,230,168,0)');
+    sctx.strokeStyle = g; sctx.lineWidth = 3;
+    sctx.beginPath(); sctx.moveTo(C,C);
+    sctx.lineTo(C + R*Math.cos(sweepAngle), C + R*Math.sin(sweepAngle));
+    sctx.stroke();
+
+    // faint trailing wedge
+    sctx.fillStyle = 'rgba(46,230,168,.07)';
+    sctx.beginPath(); sctx.moveTo(C,C);
+    sctx.arc(C,C,R, sweepAngle-0.9, sweepAngle);
+    sctx.closePath(); sctx.fill();
+  }
+
+  // hub
+  sctx.fillStyle = alive ? '#2ee6a8' : '#3a465a';
+  sctx.beginPath(); sctx.arc(C,C,3.5,0,7); sctx.fill();
+
+  const rateEl = $('scanRate');
+  rateEl.textContent = alive ? scanHz + ' Hz' : 'idle';
+  rateEl.className = 'a' + (alive ? '' : ' dead');
+
+  requestAnimationFrame(drawSweep);
+}
+requestAnimationFrame(drawSweep);
+
+/* ==================== connection ==================== */
+function connect(){
+  if (connected){ ros.close(); return; }
+  setLink('wait','Connecting');
+  $('conn').textContent = 'Cancel';
+  ros = new ROSLIB.Ros({url: $('host').value.trim()});
+
+  ros.on('connection', ()=>{
+    connected = true;
+    setLink('on','Live');
+    $('conn').textContent = 'Disconnect';
+    toast('Connected to the robot','ok');
+    if (simOn) stopSim();          // never let invented numbers sit beside real ones
+    subscribe();
+  });
+  ros.on('error', ()=>{
+    setLink('','Offline'); $('conn').textContent='Connect';
+    toast('Could not reach rosbridge. Check the address and that the robot is on.','bad');
+  });
+  ros.on('close', ()=>{
+    connected = false; setLink('','Offline'); $('conn').textContent='Connect';
+    pose = null; scan = null; paint();
+  });
+}
+
+/* ==================== subscriptions ==================== */
+function subscribe(){
+  new ROSLIB.Topic({ros,name:'/map',messageType:'nav_msgs/OccupancyGrid',
+    throttle_rate:2000,compression:'cbor'}).subscribe(m=>{
+    grid = {w:m.info.width,h:m.info.height,res:m.info.resolution,
+            ox:m.info.origin.position.x,oy:m.info.origin.position.y,data:m.data};
+    /* Deliberately NOT keyed on map size: slam_toolbox grows the grid as
+       you drive, and keying on dimensions wiped the saved list every time
+       it did. Locations load once, at boot. */
+    if(!view.fitted){ fit(); view.fitted = true; }
+    paint();
+  });
+
+  /* Compose map->base_link from raw /tf ourselves.
+     roslibjs's TFClient needs tf2_web_republisher, which isn't installed —
+     it fails silently and the robot never appears. Reading /tf directly
+     removes that dependency. */
+  const tfTree = {};      // child -> {x, y, th, parent}
+
+  function quatToYaw(q){
+    return Math.atan2(2*(q.w*q.z + q.x*q.y), 1 - 2*(q.y*q.y + q.z*q.z));
+  }
+
+  function composePose(){
+    const b = tfTree['base_link'];          // odom -> base_link
+    const o = tfTree['odom'];               // map  -> odom
+    if (!b) return;
+    let x = b.x, y = b.y, th = b.th;
+    if (o){                                  // lift base_link into the map frame
+      const c = Math.cos(o.th), s2 = Math.sin(o.th);
+      x = o.x + b.x*c - b.y*s2;
+      y = o.y + b.x*s2 + b.y*c;
+      th = o.th + b.th;
+    }
+    pose = {x, y, th};
+    const deg = (th*180/Math.PI).toFixed(0);
+    $('px').textContent = x.toFixed(2);
+    $('py').textContent = y.toFixed(2);
+    $('pth').textContent = deg+'\u00b0';
+    set('tPos', x.toFixed(2)+', '+y.toFixed(2), 'live');
+    set('tHdg', deg+'\u00b0', 'live');
+    paint();
+  }
+
+  function ingestTf(m){
+    let touched = false;
+    for (const t of m.transforms){
+      const child = t.child_frame_id.replace(/^\//,'');
+      const parent = t.header.frame_id.replace(/^\//,'');
+      if (child !== 'base_link' && child !== 'odom') continue;
+      if (child === 'odom' && parent === 'map') mapOdomSeen = Date.now();
+      tfTree[child] = {
+        x: t.transform.translation.x,
+        y: t.transform.translation.y,
+        th: quatToYaw(t.transform.rotation),
+        parent
+      };
+      touched = true;
+    }
+    if (touched) composePose();
+  }
+
+  new ROSLIB.Topic({ros,name:'/tf',messageType:'tf2_msgs/TFMessage',
+    throttle_rate:100}).subscribe(ingestTf);
+  new ROSLIB.Topic({ros,name:'/tf_static',messageType:'tf2_msgs/TFMessage'})
+    .subscribe(ingestTf);
+
+  new ROSLIB.Topic({ros,name:'/scan',messageType:'sensor_msgs/LaserScan',
+    throttle_rate:100,compression:'cbor'}).subscribe(m=>{
+    const pts = [];
+    for(let i=0;i<m.ranges.length;i++){
+      const r = m.ranges[i];
+      if(!isFinite(r)||r<m.range_min||r>m.range_max) continue;
+      const a = m.angle_min+i*m.angle_increment;
+      pts.push([r*Math.cos(a), r*Math.sin(a)]);
+    }
+    scan = {pts};
+    lastScanMs = performance.now();
+    scanCount++;
+    paint();
+  });
+
+  new ROSLIB.Topic({ros,name:'/odom',messageType:'nav_msgs/Odometry',
+    throttle_rate:300}).subscribe(m=>{
+    const v = m.twist.twist.linear, s = Math.hypot(v.x,v.y);
+    liveSpd = s;
+    set('tSpd', s.toFixed(2)+' m/s', s>0.01?'live':'');
+  });
+
+  new ROSLIB.Topic({ros,name:'/arm/telemetry',messageType:'std_msgs/String',
+    throttle_rate:500}).subscribe(m=>{
+    try{ lastTel = JSON.parse(m.data); applyTelemetry(lastTel); }
+    catch(e){ console.error('telemetry failed:', e); }   // never swallow this again
+  });
+
+  // Saved beds are stored ON THE ROBOT (/ws/locations.json, by the bridge) and
+  // re-published every 2 s, so every dashboard receives the same list.
+  pubLocs = new ROSLIB.Topic({ros,name:'/arm/locations_set',messageType:'std_msgs/String'});
+  new ROSLIB.Topic({ros,name:'/arm/locations',messageType:'std_msgs/String'}).subscribe(m=>{
+    try{
+      const inc = JSON.parse(m.data);
+      if(!Array.isArray(inc.list)) return;
+      if(!robotLocsSeen){
+        robotLocsSeen = true;
+        // one-time move: beds saved in this browser before the robot stored them
+        if(!inc.list.length && locations.length){
+          publishLocs();
+          toast(`Moved ${locations.length} saved location(s) to the robot. Re-save any saved before localisation was running.`,'ok');
+          return;
+        }
+      }
+      const fresh = JSON.stringify(inc.list) !== JSON.stringify(locations);
+      locations = inc.list; saveLocal();
+      if(fresh){ drawLocs(); paint(); }
+    }catch(e){}
+  });
+  startNavWatch();
+
+  pubVel  = new ROSLIB.Topic({ros,name:'/cmd_vel',messageType:'geometry_msgs/Twist'});
+  pubGoal = new ROSLIB.Topic({ros,name:'/goal_pose',messageType:'geometry_msgs/PoseStamped'});
+  pubCmd  = new ROSLIB.Topic({ros,name:'/arm/command',messageType:'std_msgs/String'});
+}
+
+/* ==================== telemetry ==================== */
+function applyTelemetry(t){
+  if (t.mode) navState.mode = t.mode;                 // AUTO / MANUAL from the Mega
+  if (typeof t.boots === 'number' && t.boots !== navState.boots){
+    if (t.boots > navState.boots) toast('The controller restarted: check the 12 V supply under motor load','bad');
+    navState.boots = t.boots;
+  }
+  renderNav();
+  // Declared out here on purpose: the full-screen vitals below also need it.
+  // It used to be scoped inside the if, so on any reading without a body
+  // temperature the function threw "b is not defined" — and the subscriber's
+  // empty catch swallowed it, silently killing everything after this point
+  // including the UV interlock.
+  let b = null;
+
+  if (t.body != null && !isNaN(t.body)){
+    b = +t.body;
+    let cls = 'good', note = 'normal';
+    if (b >= 38.0){ cls='bad';  note='fever'; }
+    else if (b >= 37.3){ cls='warm'; note='elevated'; }
+    else if (b < 35.0){ cls='warm'; note='below range'; }
+    set('tBody', b.toFixed(1)+' °C', cls);
+    $('tBodyNote').textContent = note;
+  }
+
+  if (t.med_t != null){ set('tMedT', (+t.med_t).toFixed(0)+' °C','live');
+    $('tMedH').textContent = 'humidity ' + (+t.med_h).toFixed(0) + '%'; }
+  if (t.food_t != null){ set('tFoodT', (+t.food_t).toFixed(0)+' °C','live');
+    $('tFoodH').textContent = 'humidity ' + (+t.food_h).toFixed(0) + '%'; }
+
+  if (t.rc != null) set('tRc', t.rc ? 'linked' : 'no link', t.rc ? 'good' : 'warm');
+
+  tog('swMedTray',  t.med_tray);   tog('swFoodTray', t.food_tray);
+  tog('swFloor',    t.floor);
+  tog('swUv',       t.uv);
+
+  // status only: the pump is triggered by the IR sensor, not from here
+  set('tSan', t.san ? 'dispensing' : 'ready', t.san ? 'good' : '');
+
+  // repeat the key numbers over the full-screen video, so a doctor examining
+  // the patient does not have to leave the view to read them
+  const fb = $('fvBody');
+  if (b !== null){ fb.textContent = b.toFixed(1); fb.className = (b>=38?'bad':b>=37.3?'warm':''); }
+  else { fb.textContent = '--'; fb.className = ''; }
+  $('fvMed').textContent  = (t.med_t  != null) ? (+t.med_t).toFixed(1)  : '--';
+  $('fvFood').textContent = (t.food_t != null) ? (+t.food_t).toFixed(1) : '--';
+
+}
+
+function tog(id, on){
+  const el = $(id);
+  if (!el || on == null) return;
+  el.classList.toggle('on', !!on);
+}
+
+/* ==================== payload switches ==================== */
+document.querySelectorAll('.toggle').forEach(btn=>{
+  btn.addEventListener('click', ()=>{
+    if (!connected){ toast('Connect to the robot first','bad'); return; }
+    const base = btn.dataset.cmd;
+    const on = !btn.classList.contains('on');
+    let line;
+    if (base.startsWith('TRAY'))     line = base + (on ? ' OPEN' : ' CLOSE');
+    else if (base.startsWith('BAY')) line = base + (on ? ' 1' : ' 0');
+    else                             line = base + (on ? ' ON' : ' OFF');
+    pubCmd.publish(new ROSLIB.Message({data:line}));
+    btn.classList.toggle('on', on);        // optimistic; telemetry corrects it
+    toast(line.toLowerCase());
+  });
+});
+
+/* ==================== stop ==================== */
+$('estop').onclick = ()=>{
+  if (!connected){ toast('Not connected','bad'); return; }
+  const z = new ROSLIB.Message({linear:{x:0,y:0,z:0}, angular:{x:0,y:0,z:0}});
+  pubVel.publish(z);
+  // re-target the robot to where it already stands, which cancels the route
+  if (pose) sendGoal(pose.x, pose.y, pose.th, true);
+  let n = 0;
+  const burst = setInterval(()=>{ pubVel.publish(z); if(++n > 12) clearInterval(burst); }, 80);
+  toast('Stopped — navigation cancelled','bad');
+};
+
+/* ==================== map ==================== */
+const cv = $('map'), ctx = cv.getContext('2d');
+function sizeCanvas(){
+  const r = cv.parentElement.getBoundingClientRect(), d = window.devicePixelRatio||1;
+  cv.width = r.width*d; cv.height = r.height*d;
+  cv.style.width = r.width+'px'; cv.style.height = r.height+'px';
+  ctx.setTransform(d,0,0,d,0,0); paint();
+}
+window.addEventListener('resize', sizeCanvas);
+
+function w2s(x,y){ const r=cv.getBoundingClientRect();
+  return [r.width/2+(x-view.cx)*view.scale, r.height/2-(y-view.cy)*view.scale]; }
+function s2w(sx,sy){ const r=cv.getBoundingClientRect();
+  return [view.cx+(sx-r.width/2)/view.scale, view.cy-(sy-r.height/2)/view.scale]; }
+
+function fit(){
+  if(!grid) return;
+  const r = cv.getBoundingClientRect();
+  const mw = grid.w*grid.res, mh = grid.h*grid.res;
+  view.scale = Math.min(r.width/mw, r.height/mh)*0.88;
+  view.cx = grid.ox+mw/2; view.cy = grid.oy+mh/2;
+  paint();
+}
+
+let mapCache=null, mapCacheKey='';
+function buildMapImage(){
+  const key = grid.w+'/'+grid.h+'/'+grid.data.length;
+  if(mapCache && mapCacheKey===key) return mapCache;
+  const off = document.createElement('canvas');
+  off.width = grid.w; off.height = grid.h;
+  const o = off.getContext('2d'), img = o.createImageData(grid.w, grid.h);
+  for(let i=0;i<grid.data.length;i++){
+    const v = grid.data[i];
+    const row = Math.floor(i/grid.w), col = i%grid.w;
+    const p = ((grid.h-1-row)*grid.w+col)*4;
+    if(v<0){ img.data[p]=17; img.data[p+1]=22; img.data[p+2]=31; img.data[p+3]=255; }
+    else if(v>=65){ img.data[p]=233; img.data[p+1]=238; img.data[p+2]=246; img.data[p+3]=255; }
+    else { const g=38+(100-v)*0.48;
+      img.data[p]=g*0.45; img.data[p+1]=g*0.58; img.data[p+2]=g*0.78; img.data[p+3]=255; }
+  }
+  o.putImageData(img,0,0);
+  mapCache = off; mapCacheKey = key;
+  return off;
+}
+
+function paint(){
+  const r = cv.getBoundingClientRect();
+  ctx.clearRect(0,0,r.width,r.height);
+
+  ctx.strokeStyle='#131b26'; ctx.lineWidth=1;
+  const step = view.scale;
+  if(step>12){
+    const [ox,oy]=w2s(0,0);
+    ctx.beginPath();
+    for(let x=ox%step;x<r.width;x+=step){ctx.moveTo(x,0);ctx.lineTo(x,r.height);}
+    for(let y=oy%step;y<r.height;y+=step){ctx.moveTo(0,y);ctx.lineTo(r.width,y);}
+    ctx.stroke();
+  }
+
+  if(grid){
+    const img = buildMapImage();
+    const [sx,sy] = w2s(grid.ox, grid.oy+grid.h*grid.res);
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(img, sx, sy, grid.w*grid.res*view.scale, grid.h*grid.res*view.scale);
+  }
+
+  locations.forEach(L=>{
+    const [sx,sy]=w2s(L.x,L.y);
+    ctx.fillStyle='rgba(110,168,255,.16)';
+    ctx.beginPath();ctx.arc(sx,sy,13,0,7);ctx.fill();
+    ctx.strokeStyle='#6ea8ff';ctx.lineWidth=1.5;
+    ctx.beginPath();ctx.arc(sx,sy,7,0,7);ctx.stroke();
+    ctx.fillStyle='#6ea8ff';ctx.font='600 11px "IBM Plex Mono",monospace';
+    ctx.fillText(L.name, sx+16, sy+4);
+  });
+
+  if(scan && pose){
+    ctx.fillStyle='rgba(255,176,32,.85)';
+    const c=Math.cos(pose.th), s=Math.sin(pose.th);
+    for(const [lx,ly] of scan.pts){
+      const [sx,sy]=w2s(pose.x+lx*c-ly*s, pose.y+lx*s+ly*c);
+      if(sx<-20||sy<-20||sx>r.width+20||sy>r.height+20) continue;
+      ctx.fillRect(sx-1.2,sy-1.2,2.4,2.4);
+    }
+  }
+
+  if(pose){
+    const [sx,sy]=w2s(pose.x,pose.y);
+    const R=Math.max(9, 0.315*view.scale);
+    ctx.save(); ctx.translate(sx,sy); ctx.rotate(-pose.th);
+    ctx.fillStyle='rgba(110,168,255,.18)';
+    ctx.beginPath();ctx.arc(0,0,R,0,7);ctx.fill();
+    ctx.strokeStyle='#6ea8ff';ctx.lineWidth=2;
+    ctx.beginPath();ctx.arc(0,0,R,0,7);ctx.stroke();
+    ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(R*1.5,0);ctx.stroke();
+    ctx.fillStyle='#6ea8ff';
+    ctx.beginPath();ctx.arc(R*1.5,0,3.5,0,7);ctx.fill();
+    ctx.restore();
+  }
+}
+
+let drag=null;
+cv.addEventListener('pointerdown',e=>{
+  drag={x:e.clientX,y:e.clientY,cx:view.cx,cy:view.cy,moved:false};
+  cv.setPointerCapture(e.pointerId);
+});
+cv.addEventListener('pointermove',e=>{
+  const r=cv.getBoundingClientRect();
+  const [wx,wy]=s2w(e.clientX-r.left,e.clientY-r.top);
+  $('cursor').textContent = wx.toFixed(2)+', '+wy.toFixed(2);
+  if(!drag) return;
+  const dx=e.clientX-drag.x, dy=e.clientY-drag.y;
+  if(Math.abs(dx)>4||Math.abs(dy)>4){
+    drag.moved=true;
+    view.cx=drag.cx-dx/view.scale; view.cy=drag.cy+dy/view.scale;
+    paint();
+  }
+});
+cv.addEventListener('pointerup',e=>{ if(drag&&!drag.moved) sendGoalAt(e); drag=null; });
+cv.addEventListener('wheel',e=>{
+  e.preventDefault();
+  view.scale = Math.max(4, Math.min(400, view.scale*(e.deltaY<0?1.15:1/1.15)));
+  paint();
+},{passive:false});
+
+$('zin').onclick=()=>{view.scale=Math.min(400,view.scale*1.3);paint();};
+$('zout').onclick=()=>{view.scale=Math.max(4,view.scale/1.3);paint();};
+$('zfit').onclick=fit;
+
+function sendGoalAt(e){
+  if(!connected){ toast('Connect to the robot first','bad'); return; }
+  const r=cv.getBoundingClientRect();
+  const [wx,wy]=s2w(e.clientX-r.left,e.clientY-r.top);
+  sendGoal(wx,wy,pose?pose.th:0);
+}
+function sendGoal(x,y,th,quiet){
+  if(!connected){ toast('Connect to the robot first','bad'); return; }
+  if(!navPreflight()) return;
+  pubGoal.publish(new ROSLIB.Message({
+    header:{frame_id:'map',stamp:{sec:0,nanosec:0}},
+    pose:{position:{x,y,z:0},
+          orientation:{x:0,y:0,z:Math.sin(th/2),w:Math.cos(th/2)}}
+  }));
+  if(!quiet) toast(`Driving to ${x.toFixed(2)}, ${y.toFixed(2)}`,'ok');
+}
+
+/* ==================== navigation readiness and goal status ==================== */
+// Localised = SLAM is publishing map->odom. Nav2 running = its local costmap
+// topic exists. Mode comes from the Mega: in MANUAL it ignores route commands.
+let mapOdomSeen = 0;
+const navState = { nav2:null, mode:null, goal:null, goalKey:null, boots:0 };
+function isLocalised(){ return (Date.now() - mapOdomSeen) < 3000; }
+const GOAL_TXT = {1:'accepted', 2:'driving', 3:'cancelling', 4:'reached', 5:'cancelled', 6:'could not reach'};
+function startNavWatch(){
+  new ROSLIB.Topic({ros, name:'/navigate_to_pose/_action/status',
+                    messageType:'action_msgs/msg/GoalStatusArray'}).subscribe(m=>{
+    const list = m.status_list || [];
+    if(!list.length) return;
+    let g = list[0];                                   // newest goal by its stamp
+    for(const x of list){
+      const a = x.goal_info.stamp, b = g.goal_info.stamp;
+      if(a.sec > b.sec || (a.sec === b.sec && a.nanosec > b.nanosec)) g = x;
+    }
+    const key = JSON.stringify(g.goal_info.goal_id.uuid) + ':' + g.status;
+    if(key !== navState.goalKey){
+      navState.goalKey = key; navState.goal = g.status;
+      if(g.status === 4) toast('Destination reached','ok');
+      if(g.status === 6) toast('Navigation could not reach the destination','bad');
+      renderNav();
+    }
+  });
+  setInterval(()=>{
+    if(!connected) { renderNav(); return; }
+    ros.getTopics(r=>{ navState.nav2 = (r.topics||[]).includes('/local_costmap/costmap'); renderNav(); },
+                  ()=>{ navState.nav2 = null; renderNav(); });
+    renderNav();
+  }, 2000);
+}
+function renderNav(){
+  set('nLoc', isLocalised() ? 'active' : 'not running', isLocalised() ? 'live' : 'bad');
+  set('nNav', navState.nav2 === null ? 'unknown' : (navState.nav2 ? 'running' : 'not running'),
+      navState.nav2 ? 'live' : (navState.nav2 === null ? 'warm' : 'bad'));
+  set('nMode', navState.mode || '—', navState.mode === 'AUTO' ? 'live' : (navState.mode ? 'warm' : ''));
+  set('nGoal', navState.goal ? GOAL_TXT[navState.goal] || '—' : '—',
+      navState.goal === 4 ? 'live' : (navState.goal === 6 ? 'bad' : (navState.goal ? 'warm' : '')));
+  const nb = $('nBoot');
+  if(navState.boots > 0){
+    nb.style.display = '';
+    nb.textContent = `Controller restarted ${navState.boots} time(s) since start-up: check the 12 V supply and wiring under load.`;
+  } else nb.style.display = 'none';
+}
+function navPreflight(){
+  if(!isLocalised()){ toast('Not localised: start localisation (SLAM Toolbox) first','bad'); return false; }
+  if(navState.nav2 === false){ toast('Nav2 is not running: start navigation first','bad'); return false; }
+  if(navState.mode === 'MANUAL'){ toast('Transmitter is in MANUAL: switch to AUTO so the robot can drive the route','bad'); return false; }
+  return true;
+}
+
+/* ==================== locations ==================== */
+function storeKey(){ return 'arm2026.locs'; }
+function loadLocations(){
+  try{ locations = JSON.parse(localStorage.getItem(storeKey())||'[]'); }catch(e){ locations=[]; }
+  drawLocs();
+}
+function saveLocal(){ try{ localStorage.setItem(storeKey(), JSON.stringify(locations)); }catch(e){} }
+function publishLocs(){
+  saveLocal();
+  if(pubLocs && connected)
+    pubLocs.publish(new ROSLIB.Message({data:JSON.stringify({list:locations})}));
+  drawLocs(); paint();
+}
+function esc(s){ return String(s).replace(/[&<>"']/g,c=>
+  ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+
+function drawLocs(){
+  const box=$('locs');
+  if(!locations.length){
+    box.innerHTML='<div class="empty">No locations yet.<br>Drive the robot to a bed, then save the spot.</div>';
+    return;
+  }
+  box.innerHTML='';
+  locations.forEach((L,i)=>{
+    const row=document.createElement('div');
+    row.className='loc';
+    row.innerHTML=`<span class="nm">${esc(L.name)}</span>
+      <span class="co">${L.x.toFixed(1)},${L.y.toFixed(1)}</span>
+      <button class="go">Go</button><button class="x" title="Remove">✕</button>`;
+    row.querySelector('.go').onclick=()=>sendGoal(L.x,L.y,L.th||0);
+    row.querySelector('.x').onclick=()=>{ locations.splice(i,1); publishLocs(); toast('Location removed'); };
+    box.appendChild(row);
+  });
+}
+
+$('save').onclick=()=>{
+  if(!pose){ toast('No robot position yet: is SLAM running?','bad'); return; }
+  if(!isLocalised()){
+    toast('Not localised: start localisation (SLAM Toolbox) before saving, or the bed is stored in the wrong frame','bad');
+    return;
+  }
+  const name=prompt('Name this location','Bed '+(locations.length+1));
+  if(!name) return;
+  locations.push({name:name.trim(),x:pose.x,y:pose.y,th:pose.th});
+  publishLocs(); toast(`Saved "${name.trim()}"`,'ok');
+};
+$('clear').onclick=()=>{
+  if(!locations.length) return;
+  if(!confirm('Remove every saved location for this map?')) return;
+  locations=[]; publishLocs(); toast('All locations removed');
+};
+
+
+/* =====================================================================
+   TRENDS VIEW
+   The robot logs nothing, so history lives in this browser: a ring buffer
+   of one sample per second, persisted to localStorage so a refresh doesn't
+   wipe it. Good for an hour of trend. Multi-day history would want a
+   logger node on the robot writing to InfluxDB.
+   ===================================================================== */
+
+const HIST_MAX = 3600;                 // one hour at 1 Hz
+const hist = { t:[], body:[], medT:[], medH:[], foodT:[], foodH:[], spd:[] };
+const ranges = { chBody:3600, chMed:3600, chFood:3600, chSpd:60 };
+let liveSpd = 0, trendsOn = false;
+
+/* ---- persistence ---- */
+function saveHist(){
+  try{
+    localStorage.setItem('arm2026.hist', JSON.stringify({
+      t:hist.t.slice(-HIST_MAX), body:hist.body.slice(-HIST_MAX),
+      medT:hist.medT.slice(-HIST_MAX), medH:hist.medH.slice(-HIST_MAX),
+      foodT:hist.foodT.slice(-HIST_MAX), foodH:hist.foodH.slice(-HIST_MAX),
+      spd:hist.spd.slice(-HIST_MAX)
+    }));
+  }catch(e){ /* quota - not worth interrupting the operator over */ }
+}
+function loadHist(){
+  try{
+    const h = JSON.parse(localStorage.getItem('arm2026.hist')||'null');
+    if(h && Array.isArray(h.t)) Object.keys(hist).forEach(k=>{ if(h[k]) hist[k]=h[k]; });
+  }catch(e){}
+}
+loadHist();
+
+/* ---- sampling ---- */
+setInterval(()=>{
+  if(!lastTel) return;                          // nothing has arrived yet
+  const now = Date.now()/1000;
+  hist.t.push(now);
+  hist.body.push(num(lastTel.body));
+  hist.medT.push(num(lastTel.med_t));
+  hist.medH.push(num(lastTel.med_h));
+  hist.foodT.push(num(lastTel.food_t));
+  hist.foodH.push(num(lastTel.food_h));
+  hist.spd.push(liveSpd);
+  Object.keys(hist).forEach(k=>{ if(hist[k].length>HIST_MAX) hist[k].shift(); });
+  if(hist.t.length % 20 === 0) saveHist();
+  if(trendsOn) drawTrends();
+}, 1000);
+
+function num(v){ return (v===null||v===undefined||isNaN(v)) ? null : +v; }
+
+/* ---- arc gauge ---- */
+function gauge(id, val, lo, hi, tone){
+  const c = $(id); if(!c) return;
+  const g = c.getContext('2d');
+  const W = c.width, H = c.height, cx = W/2, cy = H-8, R = Math.min(W/2, H)-16;
+  g.clearRect(0,0,W,H);
+
+  const colors = {good:'#2ee6a8', warm:'#ffb020', bad:'#ff4d5e', none:'#3a465a', live:'#6ea8ff'};
+  const col = colors[tone] || colors.live;
+
+  g.lineCap = 'round';
+  g.lineWidth = 11;
+  g.strokeStyle = '#1a222e';
+  g.beginPath(); g.arc(cx, cy, R, Math.PI, 2*Math.PI); g.stroke();
+
+  if(val !== null && val !== undefined && !isNaN(val)){
+    let f = (val - lo) / (hi - lo);
+    f = Math.max(0, Math.min(1, f));
+    g.strokeStyle = col;
+    g.beginPath(); g.arc(cx, cy, R, Math.PI, Math.PI + Math.PI*f); g.stroke();
+  }
+}
+
+/* ---- line chart ---- */
+function chart(id, series, seconds){
+  const c = $(id); if(!c) return;
+  const d = window.devicePixelRatio || 1;
+  const w = c.clientWidth || 300, h = 150;
+  if(c.width !== w*d){ c.width = w*d; c.height = h*d; }
+  const g = c.getContext('2d');
+  g.setTransform(d,0,0,d,0,0);
+  g.clearRect(0,0,w,h);
+
+  const cutoff = Date.now()/1000 - seconds;
+  const idx = hist.t.findIndex(t => t >= cutoff);
+  const start = idx < 0 ? hist.t.length : idx;
+  const n = hist.t.length - start;
+
+  if(n < 2){
+    g.fillStyle = '#7688a0';
+    g.font = '11.5px "IBM Plex Sans",sans-serif';
+    g.textAlign = 'center';
+    g.fillText('Collecting data...', w/2, h/2);
+    return;
+  }
+
+  const PAD_L = 34, PAD_R = 10, PAD_T = 10, PAD_B = 18;
+  const pw = w - PAD_L - PAD_R, ph = h - PAD_T - PAD_B;
+
+  // shared scale across every series on this chart
+  let lo = Infinity, hi = -Infinity;
+  series.forEach(s=>{
+    for(let i=start;i<hist.t.length;i++){
+      const v = hist[s.key][i];
+      if(v===null) continue;
+      if(v<lo) lo=v; if(v>hi) hi=v;
+    }
+  });
+  if(!isFinite(lo)){
+    g.fillStyle='#7688a0'; g.font='11.5px "IBM Plex Sans",sans-serif';
+    g.textAlign='center'; g.fillText('No readings yet', w/2, h/2);
+    return;
+  }
+  if(hi-lo < 1e-6){ hi = lo + 1; lo = lo - 1; }
+  const pad = (hi-lo)*0.12; lo -= pad; hi += pad;
+
+  // grid and axis labels
+  g.strokeStyle = '#1a222e'; g.lineWidth = 1;
+  g.fillStyle = '#7688a0'; g.font = '9.5px "IBM Plex Mono",monospace';
+  g.textAlign = 'right'; g.textBaseline = 'middle';
+  for(let i=0;i<=3;i++){
+    const y = PAD_T + ph*i/3;
+    g.beginPath(); g.moveTo(PAD_L,y); g.lineTo(w-PAD_R,y); g.stroke();
+    g.fillText((hi-(hi-lo)*i/3).toFixed(1), PAD_L-5, y);
+  }
+
+  const x = i => PAD_L + pw*(i-start)/(n-1);
+  const y = v => PAD_T + ph*(1-(v-lo)/(hi-lo));
+
+  series.forEach(s=>{
+    g.strokeStyle = s.color; g.lineWidth = 1.8;
+    g.lineJoin = 'round'; g.beginPath();
+    let pen = false;
+    for(let i=start;i<hist.t.length;i++){
+      const v = hist[s.key][i];
+      if(v===null){ pen=false; continue; }
+      if(!pen){ g.moveTo(x(i), y(v)); pen=true; }
+      else g.lineTo(x(i), y(v));
+    }
+    g.stroke();
+  });
+
+  // elapsed span
+  g.fillStyle='#7688a0'; g.textAlign='left'; g.textBaseline='alphabetic';
+  const span = Math.round(hist.t[hist.t.length-1] - hist.t[start]);
+  g.fillText(span >= 60 ? Math.round(span/60)+' min' : span+' s', PAD_L, h-5);
+}
+
+/* ---- redraw everything on the trends page ---- */
+function drawTrends(){
+  const t = lastTel || {};
+  const last = k => { const a = hist[k]; for(let i=a.length-1;i>=0;i--) if(a[i]!==null) return a[i]; return null; };
+
+  // body temp, with the clinical bands
+  const b = num(t.body);
+  let bTone = 'none', bNote = 'no reading';
+  if(b !== null){
+    if(b >= 38.0){ bTone='bad'; bNote='fever'; }
+    else if(b >= 37.3){ bTone='warm'; bNote='elevated'; }
+    else if(b < 35.0){ bTone='warm'; bNote='below range'; }
+    else { bTone='good'; bNote='normal'; }
+  }
+  gauge('gBody', b, 30, 42, bTone);
+  $('rBody').textContent = b===null ? '--' : b.toFixed(1);
+  $('rBody').className = 'read ' + bTone;
+  $('nBody').textContent = bNote;
+
+  const mt = num(t.med_t), mh = num(t.med_h);
+  gauge('gMedT', mt, 0, 50, 'live');
+  $('rMedT').textContent = mt===null ? '--' : mt.toFixed(1);
+  $('rMedT').className = 'read ' + (mt===null?'none':'live');
+  $('rMedH').textContent = mh===null ? '--' : mh.toFixed(0);
+
+  const ft = num(t.food_t), fh = num(t.food_h);
+  gauge('gFoodT', ft, 0, 50, 'live');
+  $('rFoodT').textContent = ft===null ? '--' : ft.toFixed(1);
+  $('rFoodT').className = 'read ' + (ft===null?'none':'live');
+  $('rFoodH').textContent = fh===null ? '--' : fh.toFixed(0);
+
+  gauge('gSpd', liveSpd, 0, 0.5, liveSpd>0.01?'live':'none');
+  $('rSpd').textContent = liveSpd.toFixed(2);
+  $('rSpd').className = 'read ' + (liveSpd>0.01?'live':'none');
+
+  chart('chBody', [{key:'body',  color:'#6ea8ff'}], ranges.chBody);
+  chart('chMed',  [{key:'medT',  color:'#6ea8ff'}, {key:'medH',  color:'#ffb020'}], ranges.chMed);
+  chart('chFood', [{key:'foodT', color:'#6ea8ff'}, {key:'foodH', color:'#ffb020'}], ranges.chFood);
+  chart('chSpd',  [{key:'spd',   color:'#6ea8ff'}], ranges.chSpd);
+}
+
+/* ---- range buttons ---- */
+document.querySelectorAll('.range').forEach(box=>{
+  const target = box.dataset.for;
+  box.querySelectorAll('button').forEach(btn=>{
+    btn.onclick = ()=>{
+      box.querySelectorAll('button').forEach(b=>b.classList.remove('on'));
+      btn.classList.add('on');
+      ranges[target] = +btn.dataset.r;
+      drawTrends();
+    };
+  });
+});
+
+
+
+
+/* ---- patient camera ----
+   AI cam  — AMB82-MINI, its own WiFi, JPEG encoded on chip. Never touches the
+             UNO Q's USB bus, which is the least reliable part of this robot.
+   Webcam  — EMEET on USB via ustreamer. Sharper, but shares the bus with the
+             lidar and the Mega, and the current hubs cannot carry all three.
+
+   TWO CONSTRAINTS SHAPE ALL OF THIS, AND THEY PULL AGAINST EACH OTHER:
+
+   1. The AMB82 serves ONE viewer, and it cannot tell when that viewer leaves.
+      Two attempts to detect a departed client in its sketch rebooted the board
+      on every connection. So once the dashboard lets go of that stream, the
+      slot is held forever and the camera is unreachable until it is power
+      cycled. Measured, not assumed: it never recovers.
+
+   2. Therefore the dashboard must NEVER disconnect from it. Each source keeps
+      its own <img> streaming continuously; switching only changes which one is
+      visible.
+
+   The cost is real: a second device opening this dashboard is a second
+   connection, and that WILL crash the board. One viewer at a time is a hard
+   architectural limit of this camera, not a bug to be tuned away.
+
+   Enlarging moves the visible element into the stage rather than opening a new
+   stream, so the connection survives that too. */
+
+const CAM_HOST = (location.hostname && location.hostname !== 'localhost')
+               ? location.hostname : 'arm2026.local';
+
+let ambHost = '10.42.0.50';
+try{ ambHost = localStorage.getItem('arm2026.ambHost') || '10.42.0.50'; }catch(e){}
+
+/* mirror: true means flip the picture back. The EMEET mirrors in firmware
+   with no control to disable it, so it needed flipping — but ustreamer was
+   already correcting it, and flipping again put it back the wrong way round.
+   The AMB82 does not mirror at all. */
+const SOURCES = {
+  amb: { el:'camImg',  name:'AI cam', host: ()=> ambHost,
+         url: ()=> 'http://' + ambHost + '/',             mirror:false },
+  usb: { el:'camImg2', name:'Webcam', host: ()=> CAM_HOST + ':8081',
+         url: ()=> 'http://' + CAM_HOST + ':8081/stream', mirror:false }
+};
+
+let camSrc = 'amb';
+try{ camSrc = localStorage.getItem('arm2026.camSrc') || 'amb'; }catch(e){}
+
+const live = {};                       // src -> has delivered a frame
+
+function el(src){ return $(SOURCES[src].el); }
+function enlarged(){ return $('camfull').classList.contains('on'); }
+
+/* Move BOTH elements, so the hidden feed keeps streaming wherever the visible
+   one goes. Dropping the hidden one to save bandwidth would cost us the slot. */
+function moveCamTo(container){
+  for (const k in SOURCES){
+    const e = el(k);
+    if (e.parentNode !== container) container.appendChild(e);
+  }
+}
+
+function applyMirror(){
+  // the EMEET mirrors in firmware with no control to disable it; the AMB82
+  // does not, so the flip belongs to the source rather than being global
+  for (const k in SOURCES){
+    el(k).style.transform = SOURCES[k].mirror ? 'scaleX(-1)' : 'none';
+  }
+}
+
+function markSource(){
+  document.querySelectorAll('.srcsw button').forEach(b=>{
+    b.classList.toggle('on', b.dataset.src === camSrc);
+  });
+}
+
+function showStatus(msg){
+  if (msg === null){
+    $('camOff').style.display = 'none';
+    $('camLoad').style.display = 'none';
+    $('camBigMsg').classList.remove('on');
+    return;
+  }
+  $('camLoad').style.display = 'none';
+  if (enlarged()){
+    $('camBigTxt').textContent = msg;
+    $('camBigMsg').classList.add('on');
+    $('camOff').style.display = 'none';
+  } else {
+    $('camOffMsg').textContent = msg;
+    $('camOff').style.display = 'flex';
+    $('camBigMsg').classList.remove('on');
+  }
+}
+
+function refreshView(){
+  for (const k in SOURCES) el(k).classList.toggle('hide', k !== camSrc);
+  $('camWhich').textContent = SOURCES[camSrc].name;
+  markSource();
+  if (live[camSrc]) showStatus(null);
+  else $('camLoad').style.display = 'flex';
+}
+
+/* Start a feed and keep it running for the life of the page. */
+function connectFeed(src){
+  const e = el(src);
+  e.onload = ()=>{
+    live[src] = true;
+    if (src === camSrc) showStatus(null);
+  };
+  e.onerror = ()=>{
+    live[src] = false;
+    e.removeAttribute('src');
+    if (src === camSrc){
+      showStatus('No frames from the ' + SOURCES[src].name + ' at ' +
+                 SOURCES[src].host() + '. Try the other source, or check the ' +
+                 'board has power and is on this network.');
+    }
+    setTimeout(()=>{ e.src = SOURCES[src].url() + '?t=' + Date.now(); }, 4000);
+  };
+  e.src = SOURCES[src].url() + '?t=' + Date.now();
+}
+
+function setSource(src){
+  if (!SOURCES[src] || src === camSrc) return;
+  camSrc = src;
+  try{ localStorage.setItem('arm2026.camSrc', src); }catch(e){}
+  refreshView();
+  toast('Switched to ' + SOURCES[src].name);
+}
+
+document.querySelectorAll('.srcsw button').forEach(b=>{
+  b.addEventListener('click', e=>{
+    e.stopPropagation();                 // do not also trigger tap-to-enlarge
+    setSource(b.dataset.src);
+  });
+});
+
+function startCam(){
+  applyMirror();
+  refreshView();
+  for (const k in SOURCES) connectFeed(k);
+}
+startCam();
+
+/* The AMB82 sits at a fixed 10.42.0.50 on the robot's own AP, but takes a
+   DHCP address anywhere else. Editable so it can be tested off the AP. */
+$('ambHostIn').value = ambHost;
+$('ambHostSet').onclick = ()=>{
+  const v = $('ambHostIn').value.trim();
+  if(!v) return;
+  ambHost = v;
+  try{ localStorage.setItem('arm2026.ambHost', v); }catch(e){}
+  connectFeed('amb');
+  toast('AI cam address set to ' + v);
+};
+$('ambHostIn').addEventListener('keydown', e=>{
+  if(e.key === 'Enter') $('ambHostSet').click();
+});
+
+$('ambHostIn').addEventListener('keydown', e=>{
+  if(e.key === 'Enter') $('ambHostSet').click();
+});
+
+
+/* ---- enlarge, close and zoom ----
+   The elements MOVE between the panel and the stage rather than reloading:
+   the AI camera cannot survive a reconnect, so the live streams have to
+   travel with the DOM nodes. */
+$('camBox').onclick = ()=>{
+  if (trendsOn) showView('map');       // the stage is where the video goes
+  $('camfull').classList.add('on');
+  moveCamTo($('zoomwrap'));            // carries the live connections with it
+  zoom = 1; panX = panY = 0; applyZoom();
+  refreshView();
+};
+
+$('camClose').onclick = ()=>{
+  $('camfull').classList.remove('on');
+  moveCamTo($('camBox'));              // the streams come back with the elements
+  refreshView();
+};
+
+window.addEventListener('keydown', e=>{
+  if (e.key === 'Escape' && enlarged()) $('camClose').click();
+});
+
+/* Digital zoom on the received frame. The stream stays as it is, so leaning
+   in on a wound or a drip site trades sharpness for reach. */
+let zoom = 1, panX = 0, panY = 0;
+const ZMIN = 1, ZMAX = 6;
+
+function applyZoom(){
+  zoom = Math.max(ZMIN, Math.min(ZMAX, zoom));
+  if (zoom === 1){ panX = 0; panY = 0; }
+  else {
+    const st = $('camStage').getBoundingClientRect();
+    const lim = (zoom - 1) * Math.max(st.width, st.height) / 2;
+    panX = Math.max(-lim, Math.min(lim, panX));
+    panY = Math.max(-lim, Math.min(lim, panY));
+  }
+  $('zoomwrap').style.transform = `translate(${panX}px, ${panY}px) scale(${zoom})`;
+  $('zLvl').textContent = zoom.toFixed(1) + '\u00d7';
+  $('camStage').classList.toggle('grab', zoom > 1);
+}
+
+$('zIn').onclick  = ()=>{ zoom *= 1.4; applyZoom(); };
+$('zOut').onclick = ()=>{ zoom /= 1.4; applyZoom(); };
+$('zRst').onclick = ()=>{ zoom = 1; panX = panY = 0; applyZoom(); };
+
+$('camStage').addEventListener('wheel', e=>{
+  e.preventDefault();
+  zoom *= (e.deltaY < 0 ? 1.15 : 1/1.15);
+  applyZoom();
+}, {passive:false});
+
+$('camStage').addEventListener('dblclick', ()=>{ zoom = 1; panX = panY = 0; applyZoom(); });
+
+let panning = false, pStart = null;
+$('camStage').addEventListener('pointerdown', e=>{
+  if (zoom <= 1) return;
+  panning = true;
+  pStart = {x:e.clientX - panX, y:e.clientY - panY};
+  $('camStage').classList.add('grabbing');
+  $('camStage').setPointerCapture(e.pointerId);
+});
+$('camStage').addEventListener('pointermove', e=>{
+  if (!panning) return;
+  panX = e.clientX - pStart.x;
+  panY = e.clientY - pStart.y;
+  applyZoom();
+});
+const endPan = e=>{
+  if (!panning) return;
+  panning = false;
+  $('camStage').classList.remove('grabbing');
+  try{ $('camStage').releasePointerCapture(e.pointerId); }catch(err){}
+};
+$('camStage').addEventListener('pointerup', endPan);
+$('camStage').addEventListener('pointercancel', endPan);
+
+/* ---- demo generator ----
+   Flat lines tell you nothing about whether a chart works, so this invents a
+   plausible shift: a robot idling, doing rounds, battery sagging under load.
+   It is loud about being fake on purpose — a banner, a fixed tag, and a
+   SIMULATED filename prefix — because a screenshot of invented vitals must
+   never end up in a report looking like measurement. Real telemetry from the
+   robot switches it off immediately. */
+
+let simOn = false, simTimer = null, simClock = 0;
+
+function simSample(k){
+  // k is seconds along the imagined shift
+  const drive = Math.sin(k/47) > 0.55;                        // bursts of movement
+  const spd   = drive ? 0.18 + 0.05*Math.sin(k/3) + Math.random()*0.02 : 0;
+  const load  = drive ? 2600 + 400*Math.sin(k/5) : 780;
+  return {
+    body:   36.6 + 0.5*Math.sin(k/180) + (Math.random()-0.5)*0.12,
+    med_t:  23.5 + 1.2*Math.sin(k/300) + (Math.random()-0.5)*0.3,
+    med_h:  52   + 6  *Math.sin(k/220) + (Math.random()-0.5)*1.5,
+    food_t: 26.0 + 1.6*Math.sin(k/260 + 1) + (Math.random()-0.5)*0.3,
+    food_h: 61   + 7  *Math.sin(k/190 + 2) + (Math.random()-0.5)*1.5,
+    rc: true, med_tray:false, food_tray:false,
+    dis:false, san:false, uv:false, empty:false,
+    _sim: true,
+    _spd: spd
+  };
+}
+
+function startSim(){
+  if (connected){ toast('Real telemetry is arriving — demo not needed','bad'); return; }
+  simOn = true;
+  $('simbar').classList.add('on');
+  $('simtag').classList.add('on');
+  $('demo').textContent = 'Demo running';
+
+  // backfill twenty minutes so the charts are worth looking at straight away
+  const now = Date.now()/1000;
+  Object.keys(hist).forEach(k=>hist[k].length = 0);
+  for (let i = 1200; i > 0; i--){
+    const k = 1200 - i;
+    const d = simSample(k);
+    hist.t.push(now - i);
+    hist.body.push(+d.body.toFixed(2));
+    hist.medT.push(+d.med_t.toFixed(2));   hist.medH.push(+d.med_h.toFixed(1));
+    hist.foodT.push(+d.food_t.toFixed(2)); hist.foodH.push(+d.food_h.toFixed(1));
+    hist.spd.push(+d._spd.toFixed(3));
+  }
+  simClock = 1200;
+
+  simTimer = setInterval(()=>{
+    if (connected){ stopSim(); return; }      // real data always wins
+    simClock++;
+    const d = simSample(simClock);
+    liveSpd = d._spd;
+    lastTel = d;
+    applyTelemetry(d);
+  }, 1000);
+
+  drawTrends();
+  toast('Demo data running — clearly marked as simulated');
+}
+
+function stopSim(){
+  simOn = false;
+  if (simTimer){ clearInterval(simTimer); simTimer = null; }
+  $('simbar').classList.remove('on');
+  $('simtag').classList.remove('on');
+  $('demo').textContent = 'Demo data';
+  lastTel = null; liveSpd = 0;
+  toast('Demo stopped');
+}
+
+$('demo').onclick = ()=> simOn ? stopSim() : startSim();
+$('simOff').onclick = stopSim;
+
+/* Demo data is for demonstrating the dashboard, not for operating a robot, so
+   it stays out of the console. Open the page with ?demo=1 to reveal it. */
+if (new URLSearchParams(location.search).has('demo')){
+  $('demo').style.display = '';
+  startSim();
+}
+
+/* ---- exports ----
+   A clinician asking for "the humidity trend" wants a file, not a screenshot
+   of a screen. CSV carries the numbers; PNG carries the picture for notes. */
+
+const COLUMNS = {
+  body:'body_temp_C', medT:'medicine_bay_temp_C', medH:'medicine_bay_humidity_pct',
+  foodT:'food_bay_temp_C', foodH:'food_bay_humidity_pct',
+  spd:'speed_mps'
+};
+
+function stamp(){
+  const d = new Date();
+  const p = n => String(n).padStart(2,'0');
+  return d.getFullYear()+p(d.getMonth()+1)+p(d.getDate())+'-'+p(d.getHours())+p(d.getMinutes());
+}
+
+function download(blob, filename){
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = filename;
+  document.body.appendChild(a); a.click();
+  document.body.removeChild(a);
+  setTimeout(()=>URL.revokeObjectURL(url), 1000);
+}
+
+function toCSV(keys, seconds, label){
+  const cutoff = Date.now()/1000 - seconds;
+  let start = hist.t.findIndex(t => t >= cutoff);
+  if (start < 0) start = hist.t.length;
+  const n = hist.t.length - start;
+  if (n < 1){ toast('Nothing recorded in that range yet','bad'); return; }
+
+  const head = ['timestamp_iso','elapsed_s'].concat(keys.map(k=>COLUMNS[k]||k));
+  const rows = [head.join(',')];
+  const t0 = hist.t[start];
+  for (let i=start;i<hist.t.length;i++){
+    const iso = new Date(hist.t[i]*1000).toISOString();
+    const row = [iso, (hist.t[i]-t0).toFixed(0)];
+    keys.forEach(k=>{ const v = hist[k][i]; row.push(v===null||v===undefined ? '' : v); });
+    rows.push(row.join(','));
+  }
+  download(new Blob([rows.join('\n')], {type:'text/csv;charset=utf-8'}),
+           `ARM2026-${label}-${stamp()}.csv`);
+  toast(`${n} readings exported`,'ok');
+}
+
+function toPNG(canvasId, label){
+  const src = $(canvasId);
+  if(!src){ return; }
+  // re-render onto an opaque canvas so the chart is readable outside the app
+  const out = document.createElement('canvas');
+  out.width = src.width; out.height = src.height + 40;
+  const g = out.getContext('2d');
+  g.fillStyle = '#0f141d';
+  g.fillRect(0,0,out.width,out.height);
+  g.drawImage(src, 0, 34);
+  g.fillStyle = '#e9eef6';
+  g.font = '600 20px "IBM Plex Sans",sans-serif';
+  g.fillText('ARM 2026 \u2014 ' + label.replace(/-/g,' '), 14, 24);
+  g.fillStyle = '#7688a0';
+  g.font = '13px "IBM Plex Mono",monospace';
+  const w = g.measureText(new Date().toLocaleString()).width;
+  g.fillText(new Date().toLocaleString(), out.width - w - 14, 24);
+  if (simOn){
+    g.fillStyle = '#ffb020';
+    g.font = '700 12px "IBM Plex Sans",sans-serif';
+    g.fillText('SIMULATED DATA', 14, out.height - 8);
+  }
+  out.toBlob(b => download(b, `ARM2026-${simOn?'SIMULATED-':''}${label}-${stamp()}.png`));
+  toast('Chart image saved','ok');
+}
+
+document.querySelectorAll('.dl').forEach(btn=>{
+  btn.onclick = ()=>{
+    if (btn.dataset.csv){
+      toCSV(btn.dataset.csv.split(','), ranges[btn.dataset.range] || 3600, btn.dataset.name);
+    } else if (btn.dataset.png){
+      toPNG(btn.dataset.png, btn.dataset.name);
+    }
+  };
+});
+
+$('dlAll').onclick = ()=>
+  toCSV(['body','medT','medH','foodT','foodH','spd'], HIST_MAX, 'all-telemetry');
+
+$('dlClear').onclick = ()=>{
+  if(!confirm('Discard the recorded history? Export it first if you need it.')) return;
+  Object.keys(hist).forEach(k=>hist[k].length = 0);
+  saveHist(); drawTrends();
+  toast('History cleared');
+};
+
+
+
+window.addEventListener('resize', ()=>{ if(trendsOn) drawTrends(); });
+
+/* ---- view switching ---- */
+function showView(v){
+  trendsOn = (v === 'trends');
+  $('trends').classList.toggle('show', trendsOn);
+  document.querySelector('main').classList.toggle('hide', trendsOn);
+  $('vMap').classList.toggle('on', !trendsOn);
+  $('vTrends').classList.toggle('on', trendsOn);
+  if (trendsOn){
+    // canvases have no size until the panel is visible, so draw once it is
+    setTimeout(drawTrends, 30);
+  } else {
+    sizeCanvas();
+  }
+}
+$('vMap').onclick = ()=>showView('map');
+$('vTrends').onclick = ()=>showView('trends');
+window.addEventListener('resize', ()=>{ if(trendsOn) drawTrends(); });
+
+/* ==================== boot ==================== */
+/* The rosbridge host follows whatever address this page was opened from,
+   so the AP (10.42.0.1) and the hotspot (arm2026.local) both just work and
+   nobody ever edits the box. Falls back to the mDNS name if the page was
+   opened from a file:// URL. */
+(function autoHost(){
+  const h = location.hostname;
+  $('host').value = 'ws://' + (h && h !== 'localhost' ? h : 'arm2026.local') + ':9090';
+})();
+
+if (typeof ROSLIB === 'undefined'){
+  console.warn('roslib.min.js did not load — open this page from the robot, not from a local file.');
+}
+$('conn').onclick=connect;
+$('host').addEventListener('keydown',e=>{ if(e.key==='Enter') connect(); });
+sizeCanvas(); loadLocations();
+setTimeout(connect,400);
+</script>
+</body>
+</html>
